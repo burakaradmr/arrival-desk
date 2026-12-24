@@ -48,11 +48,11 @@ const roleName = (r) =>
 const map = L.map("map", {
   zoomControl: false,
   attributionControl: false,
-  minZoom: 13,
+  minZoom: 10,
   maxZoom: 20,
   maxBounds: [
-    [36.89, 30.789],
-    [36.923, 30.82],
+    [36.62, 30.35],
+    [37.27, 30.97],
   ],
   preferCanvas: true,
 }).setView(start, 17);
@@ -75,6 +75,71 @@ function marker(p, html, anchor = [0, 0]) {
       iconAnchor: anchor,
     }),
   }).addTo(map);
+}
+// Leaflet redraws every road on each zoom step, so side streets are fetched and
+// shown only when the map is close enough to need them.
+async function city() {
+  const data = await (await fetch("/antalya.json")).json();
+  L.polygon(data.sea, {
+    interactive: false,
+    stroke: false,
+    fillColor: "#d5e4ec",
+    fillOpacity: 1,
+  }).addTo(map);
+  const line = (points, color) =>
+    L.polyline(points, { interactive: false, color, lineCap: "round" });
+  const levels = [
+    { points: data.road, from: 11, width: 0.55 },
+    { points: data.main, from: 10, width: 1 },
+  ].map((l) => ({
+    ...l,
+    lines: [line(l.points, "#cfd3d7"), line(l.points, "#ffffff")],
+  }));
+  let minor;
+  function update() {
+    const z = map.getZoom();
+    if (z >= 14 && !minor) {
+      minor = { points: [], from: 14, width: 0.35, lines: [] };
+      fetch("/antalya-minor.json")
+        .then((r) => r.json())
+        .then((points) => {
+          minor.lines = [line(points, "#d9dcdf"), line(points, "#ffffff")];
+          levels.unshift(minor);
+          update();
+        })
+        .catch(() => (minor = null));
+    }
+    for (const { from, width, lines } of levels)
+      lines.forEach((l, i) => {
+        if (z < from) return l.remove();
+        const w = Math.max(1.4, 2 ** ((z - 12) / 2) * 2.4 * width);
+        l.setStyle({ weight: i ? w : w + 1.6 });
+        if (!map.hasLayer(l)) l.addTo(map).bringToBack();
+      });
+    // Casings below, wide roads above narrow ones, everything above the sea.
+    for (const { lines } of [...levels].reverse())
+      lines[1]?._map && lines[1].bringToBack();
+    for (const { lines } of [...levels].reverse())
+      lines[0]?._map && lines[0].bringToBack();
+    sea.bringToBack();
+    $("#map").dataset.scale = z < 15 ? "city" : "airport";
+  }
+  const sea = Object.values(map._layers).find(
+    (l) => l.options?.fillColor === "#d5e4ec",
+  );
+  map.on("zoomend", update);
+  update();
+  for (const [lat, lng, label] of [
+    [36.8855, 30.7055, "Kaleiçi"],
+    [36.857, 30.771, "Lara"],
+    [36.876, 30.637, "Konyaaltı"],
+    [36.93, 30.7, "Kepez"],
+    [36.952, 30.845, "Aksu"],
+    [36.862, 30.9, "Kundu"],
+  ])
+    marker([lat, lng], '<b class="district">' + label + "</b>").setZIndexOffset(
+      -9000,
+    );
 }
 async function airport() {
   const data = await (await fetch("/airport.json")).json();
@@ -127,9 +192,80 @@ async function airport() {
   ])
     marker([lat, lng], '<b class="place">' + label + "</b>");
 }
-airport().catch(
-  () => (notice.textContent = t("Harita yüklenemedi", "Map unavailable")),
-);
+Promise.allSettled([city()])
+  .then(airport)
+  .catch(
+    () => (notice.textContent = t("Harita yüklenemedi", "Map unavailable")),
+  );
+// The car glides between two reports, like a live location in a chat.
+let car = null,
+  carFrame = 0,
+  way = null,
+  following = true;
+function placeCar(p, html) {
+  if (!p) {
+    cancelAnimationFrame(carFrame);
+    car?.remove();
+    car = null;
+    return;
+  }
+  if (!car) {
+    car = marker(p, html);
+    car.html = html;
+    return;
+  }
+  if (car.html !== html) {
+    car.setIcon(
+      L.divIcon({
+        className: "custom",
+        html,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      }),
+    );
+    car.html = html;
+  }
+  const from = car.getLatLng(),
+    to = L.latLng(p),
+    began = performance.now();
+  if (from.equals(to)) return;
+  cancelAnimationFrame(carFrame);
+  if (
+    document.hidden ||
+    from.distanceTo(to) > 3000 ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    return car.setLatLng(to);
+  const step = (now) => {
+    const f = Math.min(1, (now - began) / 2200);
+    car?.setLatLng([
+      from.lat + (to.lat - from.lat) * f,
+      from.lng + (to.lng - from.lng) * f,
+    ]);
+    if (f < 1) carFrame = requestAnimationFrame(step);
+  };
+  carFrame = requestAnimationFrame(step);
+}
+const kilometers = (m) =>
+  m < 950
+    ? Math.max(10, Math.round(m / 10) * 10) + " m"
+    : (m / 1000).toLocaleString(language, { maximumFractionDigits: 1 }) + " km";
+const roadText = (road) =>
+  Math.max(1, Math.ceil(road.seconds / 60)) +
+  " " +
+  word("minute") +
+  " · " +
+  kilometers(road.meters);
+// Any touch on the map means the reader wants to look around on their own.
+$("#map").addEventListener("pointerdown", () => {
+  following = false;
+  $("#follow").hidden = !way;
+});
+$("#follow").onclick = () => {
+  following = true;
+  focused = 1;
+  draw();
+};
 function draw() {
   markers.forEach((m) => m.remove());
   markers = [];
@@ -146,10 +282,27 @@ function draw() {
       ? null
       : state.info?.pin
     : !session && access === "granted" && pin;
+  way?.remove();
+  way = null;
   if (!target) {
+    placeCar(null);
+    $("#follow").hidden = true;
     $("#hint").textContent = "";
     return;
   }
+  const road =
+    active && state.people.driver.stage < 2 && state.people.driver.pos
+      ? state.people.driver.road
+      : null;
+  if (state?.path)
+    way = L.polyline(state.path, {
+      interactive: false,
+      color: "#1165bd",
+      weight: 5,
+      opacity: 0.85,
+      lineJoin: "round",
+    }).addTo(map);
+  let carHtml = null;
   markers.push(marker(target, '<div class="pin">' + icon("flag") + "</div>"));
   if (state && !focused) {
     map.setView(target, 17, { animate: false });
@@ -159,31 +312,59 @@ function draw() {
   for (const [role, a] of Object.entries(state?.people || {})) {
     if (!a.pos) continue;
     const p = a.pos;
-    if (p.lat < 36.891 || p.lat > 36.922 || p.lng < 30.79 || p.lng > 30.819)
-      continue;
+    const airside =
+      p.lat > 36.891 && p.lat < 36.922 && p.lng > 30.79 && p.lng < 30.819;
+    if (!airside && role !== "driver") continue;
+    if (!L.latLngBounds(map.options.maxBounds).contains(p)) continue;
     bounds.push(p);
     const other = state.people.passenger.pos;
     const overlap = role === "driver" && other && map.distance(p, other) < 10;
-    markers.push(
-      marker(
-        p,
-        '<div class="dot ' +
-          role +
-          (overlap ? " offset" : "") +
-          (state.people.driver.pos &&
-          other &&
-          state.people.driver.pos.lat < other.lat
-            ? " reverse"
-            : "") +
-          '">' +
-          icon(role === "driver" ? "car-front" : "person-standing") +
-          "<b>" +
-          roleName(role) +
-          "</b></div>",
-      ),
-    );
+    const html =
+      '<div class="dot ' +
+      role +
+      (overlap ? " offset" : "") +
+      (state.people.driver.pos &&
+      other &&
+      state.people.driver.pos.lat < other.lat
+        ? " reverse"
+        : "") +
+      '">' +
+      icon(role === "driver" ? "car-front" : "person-standing") +
+      "<b>" +
+      roleName(role) +
+      "</b></div>";
+    if (role === "driver") carHtml = html;
+    else markers.push(marker(p, html));
   }
-  if (active && bounds.length > 1 && bounds.length > Number(focused)) {
+  if (!road && document.body.classList.contains("tracking")) focused = 1;
+  placeCar(carHtml && state.people.driver.pos, carHtml);
+  $("#follow").hidden = following || !road;
+  $("#follow").innerHTML = icon("locate-fixed");
+  $("#follow").setAttribute(
+    "aria-label",
+    t("Şoförü takip et", "Follow the driver"),
+  );
+  document.body.classList.toggle("tracking", !!road);
+  if (road) {
+    // Show the whole way, and zoom in as the car comes closer.
+    const box = L.latLngBounds([...bounds, ...(state.path ?? [])]);
+    const options = {
+      paddingTopLeft: [36, 72],
+      paddingBottomRight: [64, 88],
+      maxZoom: 16,
+    };
+    map.invalidateSize({ pan: false });
+    const best = Math.min(16, map.getBoundsZoom(box, false, L.point(100, 160)));
+    if (
+      following &&
+      (Number(focused) < 2 ||
+        best > map.getZoom() ||
+        !map.getBounds().pad(-0.05).contains(box))
+    ) {
+      map.fitBounds(box, { ...options, animate: Number(focused) >= 2 });
+      focused = Math.max(2, bounds.length);
+    }
+  } else if (active && bounds.length > 1 && bounds.length > Number(focused)) {
     map.fitBounds(bounds, {
       paddingTopLeft: [72, 80],
       paddingBottomRight: [72, 113],
@@ -192,8 +373,15 @@ function draw() {
     });
     focused = bounds.length;
   }
-  $("#hint").innerHTML =
-    active && bounds.length > 1
+  $("#hint").innerHTML = road
+    ? icon("car-front") +
+      "<strong>" +
+      roadText(road) +
+      "</strong>" +
+      (Date.now() - road.time > 25000 && !state.info.demo
+        ? t(" · eski", " · stale")
+        : "")
+    : active && bounds.length > 1
       ? ""
       : icon("flag") +
         (state
@@ -596,8 +784,10 @@ function render() {
       if (p) {
         const d = Math.round(map.distance(info.pin, p));
         sub =
-          (d < 1000 ? d + " m" : (d / 1000).toFixed(1) + " km") +
-          t(" · kuş uçuşu", " · straight line") +
+          (a.road && a.stage < 2
+            ? roadText(a.road)
+            : (d < 1000 ? d + " m" : (d / 1000).toFixed(1) + " km") +
+              t(" · kuş uçuşu", " · straight line")) +
           (p.demo ? "" : " · ±" + p.accuracy + " m");
         if (!p.demo && Date.now() - p.time > 25000)
           sub += t(" · eski", " · stale");
@@ -868,7 +1058,18 @@ function update(action = "read", body = {}) {
   return sequence;
 }
 let gpsToken = 0;
+// Keep the screen on while sharing. A locked phone stops reporting.
+let awake = null;
+async function keepAwake() {
+  try {
+    if (watch !== null && !document.hidden)
+      awake = await navigator.wakeLock.request("screen");
+  } catch {}
+}
+document.addEventListener("visibilitychange", keepAwake);
 function stop() {
+  awake?.release().catch(() => {});
+  awake = null;
   gpsToken++;
   if (watch !== null) navigator.geolocation.clearWatch(watch);
   watch = null;
@@ -885,7 +1086,8 @@ function gps() {
     return;
   }
   notice.textContent = t("Konum aranıyor…", "Finding your location…");
-  let latest;
+  let latest,
+    sent = 0;
   const token = ++gpsToken;
   function send() {
     if (latest && Date.now() - latest.timestamp < 20000) {
@@ -901,6 +1103,9 @@ function gps() {
     if (token !== gpsToken) return;
     latest = p;
     notice.textContent = "";
+    // Phones report every second while driving.
+    if (Date.now() - sent < 2500) return;
+    sent = Date.now();
     send();
   };
   const error = (e) => {
@@ -921,6 +1126,7 @@ function gps() {
   };
   const opts = { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 };
   watch = navigator.geolocation.watchPosition(accept, error, opts);
+  keepAwake();
   fix = setInterval(() => {
     if (!latest || Date.now() - latest.timestamp > 10000)
       navigator.geolocation.getCurrentPosition(accept, error, opts);
@@ -1090,6 +1296,8 @@ function boot() {
   state = null;
   previous = "";
   focused = false;
+  following = true;
+  placeCar(null);
   panel.innerHTML = "";
   notice.textContent = "";
   const [id, key, r, preferred] = location.hash.slice(1).split(".");

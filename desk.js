@@ -88,7 +88,7 @@ export class DeskStore {
       return;
     }
     const body = JSON.stringify(room, (k, v) =>
-      k === "pos" && !v?.demo ? undefined : v,
+      k === "road" || (k === "pos" && !v?.demo) ? undefined : v,
     );
     this.put.run(id, body, room.expires);
     if (room.externalId)

@@ -3,6 +3,7 @@ import { pickupCodes } from "./pickup.js";
 import { DeskStore } from "./desk.js";
 import { timing, dispatchRow } from "./timing.js";
 import { board, schedule } from "./flights.js";
+import { distance, route as findWay } from "./roads.js";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -29,6 +30,8 @@ const files = {
   "/app.js": "public/app.js",
   "/style.css": "public/style.css",
   "/airport.json": "public/airport.json",
+  "/antalya.json": "public/antalya.json",
+  "/antalya-minor.json": "public/antalya-minor.json",
   "/leaflet.js": "node_modules/leaflet/dist/leaflet.js",
   "/leaflet.css": "node_modules/leaflet/dist/leaflet.css",
 };
@@ -58,6 +61,67 @@ export function recordArrival(person, pin, time) {
     (pin.lng - p.lng) * 88900,
   );
   person.near = distance + p.accuracy <= 60;
+}
+// Example drivers start in the city and drive the real roads. Their trip runs
+// faster than real time, so a visitor sees the car reach the airport.
+const demoStarts = {
+  Deniz: { lat: 36.8535, lng: 30.757 },
+  Ece: { lat: 36.8869, lng: 30.703 },
+  Ada: { lat: 36.921, lng: 30.665 },
+};
+const demoSpeed = 10;
+function drive(r) {
+  const d = r.people?.driver;
+  if (!r.info?.demo || r.status !== "active" || !d || d.stage > 1) return;
+  if (d.declined || d.arrived) return;
+  const trip = findWay(demoStarts[r.info.driver] ?? demoStarts.Ece, r.info.pin);
+  return { d, trip };
+}
+function moveDemo(r, time) {
+  const found = drive(r);
+  if (!found) return;
+  const { d, trip } = found;
+  const done = d.stage
+    ? Math.min(1, ((time - d.changed) * demoSpeed) / (trip.seconds * 1000))
+    : 0;
+  let left = trip.meters * done,
+    at = trip.path.at(-1);
+  for (let i = 1; i < trip.path.length; i++) {
+    const [a, b] = [trip.path[i - 1], trip.path[i]].map(([lat, lng]) => ({
+      lat,
+      lng,
+    }));
+    const length = distance(a, b);
+    if (left <= length) {
+      const f = length ? left / length : 0;
+      at = [a.lat + (b.lat - a.lat) * f, a.lng + (b.lng - a.lng) * f];
+      break;
+    }
+    left -= length;
+  }
+  d.pos = { lat: at[0], lng: at[1], time, demo: true };
+  d.road = {
+    seconds: Math.round(trip.seconds * (1 - done)),
+    meters: Math.round(trip.meters * (1 - done)),
+    time,
+  };
+}
+// The remaining way, thinned out because it is sent with every update.
+function remainingPath(r) {
+  const d = r.people?.driver;
+  if (!d?.pos || !d.road || d.stage > 1) return undefined;
+  const path = findWay(d.pos, r.info.pin)?.path;
+  if (!path) return undefined;
+  let last;
+  return path
+    .filter((p, i) => {
+      const point = { lat: p[0], lng: p[1] };
+      if (last && i < path.length - 1 && distance(last, point) < 25)
+        return false;
+      last = point;
+      return true;
+    })
+    .map((p) => p.map((v) => Number(v.toFixed(5))));
 }
 function replacement(b) {
   const valid = (value, limit) =>
@@ -141,12 +205,7 @@ export function create(
         time: now(),
         demo: true,
       };
-      r.people.driver.pos = {
-        lat: 36.90047,
-        lng: 30.8028,
-        time: now(),
-        demo: true,
-      };
+      moveDemo(r, now());
     }
   }
   function dispatchDemo(desk, guest) {
@@ -155,8 +214,8 @@ export function create(
     const time = now();
     return [
       ["Deniz", "van", "V-Class", "Frankfurt", 35],
-      ["Ece", "sedan", "S-Class", "London", 18],
-      ["Ada", "suv", "GLS", "Oslo", 5],
+      ["Ece", "sedan", "S-Class", "London", 8],
+      ["Ada", "suv", "GLS", "Oslo", 2],
     ].map(([driver, vehicleClass, vehicle, city, elapsed], i) => {
       const eta = time - elapsed * 60000;
       const item = addRoom(
@@ -172,7 +231,7 @@ export function create(
           note: "",
           checked: null,
           buffer: 30,
-          travel: 10,
+          travel: 20,
           walk: 4,
           flight: {
             number: "DEMO 0" + (i + 1),
@@ -212,8 +271,15 @@ export function create(
         rooms.delete(key);
         continue;
       }
-      for (const a of Object.values(r.people))
-        if (a.pos && !a.pos.demo && now() - a.pos.time > 60000) delete a.pos;
+      // A driver behind the wheel loses signal or switches to navigation. Keep
+      // the last place a little longer and show how old it is.
+      for (const [role, a] of Object.entries(r.people)) {
+        const keep = role === "driver" && !a.arrived ? 600000 : 60000;
+        if (a.pos && !a.pos.demo && now() - a.pos.time > keep) {
+          delete a.pos;
+          delete a.road;
+        }
+      }
     }
   }
   const timer = setInterval(() => {
@@ -244,7 +310,7 @@ export function create(
         const f = files[path],
           data = await readFile(new URL(f, import.meta.url));
         // Safari refetches uncached icons after every render, so they flicker.
-        if (/\.(woff2|svg)$/.test(f))
+        if (/\.(woff2|svg)$|antalya/.test(f))
           res.setHeader("Cache-Control", "public, max-age=86400");
         res.writeHead(200, {
           "Content-Type": {
@@ -375,6 +441,7 @@ export function create(
         const checked = now(),
           rows = [];
         for (const [id, room] of selected) {
+          moveDemo(room, checked);
           if (room.info && room.expires > checked && rooms.get(id) === room)
             rows.push({
               ...dispatchRow(id, room, checked),
@@ -416,7 +483,7 @@ export function create(
           checked = null;
         if (b.demo === true) {
           if (b.terminal !== "T2") return reply(400);
-          const scheduled = now() - 25 * 60000;
+          const scheduled = now() - 12 * 60000;
           flight = {
             number: "DEMO 03",
             city: "Frankfurt",
@@ -492,6 +559,7 @@ export function create(
           return reply(404);
         if (syncFlight(r, data)) store.save(b.id, r);
       }
+      moveDemo(r, now());
       const conflict =
         r.info?.flight &&
         (r.info.flight.terminal !== r.info.terminal ||
@@ -578,8 +646,6 @@ export function create(
         case "accept":
           if (role !== "driver" || !active) return reply(403);
           if (a.acceptedAt != null || a.stage !== 0) return reply(409);
-          if (r.info.demo && r.info.reassigned)
-            a.pos = { lat: 36.90047, lng: 30.8028, time: now(), demo: true };
           a.acceptedAt = now();
           a.changed = a.acceptedAt;
           a.revision = (a.revision ?? 0) + 1;
@@ -633,6 +699,7 @@ export function create(
             if (result !== 200) return reply(result);
             a.verifiedAt = now();
             delete a.pos;
+            delete a.road;
             delete r.people.passenger.pos;
           }
           if (role === "driver" && target === 4) {
@@ -677,10 +744,21 @@ export function create(
             accuracy: Math.round(b.accuracy),
             time: now(),
           };
+          if (role === "driver" && a.stage < 2) {
+            const way = findWay(a.pos, r.info.pin);
+            if (way)
+              a.road = {
+                seconds: way.seconds,
+                meters: way.meters,
+                time: a.pos.time,
+              };
+            else delete a.road;
+          }
           break;
         case "stop":
           if (!active || clinic) return reply(403);
           delete a.pos;
+          delete a.road;
           break;
         case "arrive":
           if (!active || clinic) return reply(403);
@@ -707,6 +785,7 @@ export function create(
       }
       if (!["read", "locate", "stop", "reassign"].includes(b.action))
         store.save(b.id, r);
+      if (b.action !== "read") moveDemo(r, now());
       const visible =
         r.status === "active" || (clinic && r.status === "pending");
       reply(200, {
@@ -729,6 +808,7 @@ export function create(
             }
           : undefined,
         people: r.status === "active" ? r.people : undefined,
+        path: r.status === "active" ? remainingPath(r) : undefined,
         invites:
           clinic && visible
             ? { driver: r.keys.driver, passenger: r.keys.passenger }

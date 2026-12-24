@@ -26,7 +26,16 @@ export function timing(info, people, now) {
   if (flight && (stale || flight.terminal !== terminal || !baseline))
     return null;
   const { passenger: p, driver: d } = people;
-  const drive = d.minutes ?? travel;
+  // A shared position gives the time by road. What the driver has just typed in
+  // wins for five minutes, because only the driver sees the traffic.
+  const typed = d.minutes != null && now - d.reported < 5 * minute;
+  const road =
+    !typed && !d.arrived && d.road && now - d.road.time < 5 * minute
+      ? d.road
+      : null;
+  const drive = road
+    ? Math.max(1, Math.ceil(road.seconds / 60))
+    : (d.minutes ?? travel);
   const passengerETA = p.arrived
     ? p.arrivalTime
     : p.minutes != null
@@ -45,7 +54,7 @@ export function timing(info, people, now) {
   const driverETA = d.arrived
     ? d.arrivalTime
     : d.stage === 1
-      ? (d.reported ?? d.changed) + drive * minute
+      ? (road?.time ?? d.reported ?? d.changed) + drive * minute
       : null;
   const due = passengerETA == null ? null : passengerETA - drive * minute;
   const left = due == null ? null : Math.ceil((due - now) / minute);

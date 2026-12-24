@@ -1845,3 +1845,51 @@ body[data-view="login"] #deskButton {
 .deskModes[hidden] {
   display: none;
 }
+.district {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: #4b5660;
+  font-size: var(--type-caption);
+  font-weight: var(--medium);
+  white-space: nowrap;
+  text-shadow:
+    0 0 3px white,
+    0 0 3px white,
+    0 0 3px white;
+}
+#map[data-scale="airport"] .district,
+#map[data-scale="city"] .place {
+  display: none;
+}
+#hint strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--semibold);
+}
+#follow {
+  position: absolute;
+  right: 12px;
+  bottom: 36px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: white;
+  background: var(--blue);
+  box-shadow: 0 2px 12px #15161940;
+}
+#follow[hidden] {
+  display: none;
+}
+@media (max-width: 850px) {
+  body.tracking section {
+    height: 44svh;
+  }
+}
+@media (min-width: 851px) {
+  body.tracking section {
+    height: clamp(320px, 30vw, 460px);
+  }
+}

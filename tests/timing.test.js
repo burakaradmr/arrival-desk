@@ -83,6 +83,7 @@ test("Clinic, passenger and driver see the same changes on mobile", async (ctx) 
     .locator(".invite a")
     .evaluateAll((as) => as.map((a) => a.href));
   const [p, d] = await Promise.all(urls.map(page));
+  await d.tap("[data-act=eta-10]");
   await p.tap("[data-act=eta-20]");
   await d.getByText("Bekle · 10 dk").waitFor();
   await d.tap("[data-act=eta-15]");

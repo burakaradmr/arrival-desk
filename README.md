@@ -1,6 +1,18 @@
-# Arrival Desk v1.2 adayı · Antalya Havalimanı
+# Arrival Desk v1.3 adayı · Antalya Havalimanı
 
 Klinik, yolcu ve şoför için örnek VIP karşılama uygulaması. Node 24 ile `npm ci`, ardından `npm start` çalıştırılır. Yerel adres http://127.0.0.1:8037. PORT ve HOST değiştirilebilir. Tarayıcı testleri için `npx playwright-core install chromium webkit` ardından `npm test` çalıştırılır.
+
+## v1.3 · Şoförün canlı konumu
+
+Şoför konumunu paylaşınca klinik ve yolcu aracı Antalya haritasında ilerlerken görür. Kalan dakika ve kilometre, aracın bulunduğu yerden buluşma noktasına yol ağı üzerinden hesaplanır ve hareket önerisine de girer. Haritaya dokununca takip durur, yuvarlak düğme yeniden başlatır.
+
+- Yollar Muratpaşa, Kepez, Konyaaltı, Aksu ve Döşemealtı ilçelerini kapsar. Dışarıdaki veya yola 600 metreden uzak bir araç için süre gösterilmez.
+- Süreler yol türüne göre varsayılan ortalama hızlara dayanır. Canlı trafik yoktur. Şoför kendi süresini bildirirse beş dakika boyunca o geçerlidir.
+- Hesap kendi sunucumuzda yapılır, konum dış bir harita servisine gönderilmez.
+- Tarayıcı uygulaması telefon kilitliyken veya başka uygulama öndeyken konum gönderemez. Paylaşım sırasında ekran açık tutulur. Bağlantı kesilirse şoförün son yeri en çok on dakika gösterilir.
+- Örnek şoförler gerçek yolları on kat hızlı sürer.
+
+Veriyi yenilemek için `python3 roads.py yollar.json ilceler.json` çalıştırılır. Harita ve yol ağı © OpenStreetMap katkıcıları, ODbL 1.0.
 
 ## v1.2 · Klinik hesapları
 
@@ -114,7 +126,7 @@ Demo konumları kurmacadır. Örnek nokta resmî VIP durağı değildir. Gerçek
 
 ## Sınırlar
 
-Pilot gerçek hasta verileri için hazırlanmadı. Yolcu ve şoför davetleri ile masaya alınmamış klinik bağlantıları taşıyana rol yetkisi verir. Klinik adresini paylaşma. Yeni transferi yalnız giriş yapmış klinik oluşturabilir. Hesabı açan kişi kliniği kendisi doğrulamalıdır. Konum için HTTPS veya localhost, açık sayfa ve kullanıcının izni gerekir. Ekranlar yaklaşık 2,2 saniyede yenilenir. Yalnız son konum bellekte tutulur, 60 saniye güncellenmezse görünmez. Transfer kapandığında bilgiler silinir. Transferin süresi oluşturma veya takip edilen iniş saatinden hangisi daha geçse ondan dört saat sonra biter. Masa olmadan açılan transferler ayrıca sunucu yeniden başlayınca kaybolur.
+Pilot gerçek hasta verileri için hazırlanmadı. Yolcu ve şoför davetleri ile masaya alınmamış klinik bağlantıları taşıyana rol yetkisi verir. Klinik adresini paylaşma. Yeni transferi yalnız giriş yapmış klinik oluşturabilir. Hesabı açan kişi kliniği kendisi doğrulamalıdır. Konum için HTTPS veya localhost, açık sayfa ve kullanıcının izni gerekir. Ekranlar yaklaşık 2,2 saniyede yenilenir. Yalnız son konum bellekte tutulur. Yolcununki 60 saniye, yoldaki şoförünki on dakika güncellenmezse silinir. Transfer kapandığında bilgiler silinir. Transferin süresi oluşturma veya takip edilen iniş saatinden hangisi daha geçse ondan dört saat sonra biter. Masa olmadan açılan transferler ayrıca sunucu yeniden başlayınca kaybolur.
 
 Harita © [OpenStreetMap katkıcıları](https://www.openstreetmap.org/copyright), ODbL 1.0. [Bölgesel veri](https://api.openstreetmap.org/api/0.6/map.json?bbox=30.790,36.891,30.819,36.922) ile `python3 airport.py < ayt.json` çalıştırılarak sadeleştirilmiş yerel geometri üretildi.
 

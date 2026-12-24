@@ -79,7 +79,10 @@ test("Onay, GPS, varış ve kapatma", async (ctx) => {
   await d.waitForSelector(".passenger em");
   await p.click("[data-act=gps]");
   await c.waitForSelector(".dot.passenger", { state: "detached" });
+  // The driver's last place stays for ten minutes, like a paused live location.
   time += 61000;
+  assert.ok((await (await call("read")).json()).people.driver.pos);
+  time += 540000;
   assert.equal(
     (await (await call("read")).json()).people.driver.pos,
     undefined,
