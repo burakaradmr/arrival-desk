@@ -199,3 +199,89 @@ test("Signing in on a phone and a computer, a wrong password and signing out", a
   assert.equal(await pc.locator(".dispatchRow").count(), 0);
   assert.deepEqual(errors, []);
 });
+
+test("Guests try transfers in their own tab, with limits and without a desk", async (t) => {
+  const { client, admin, url } = await fixture(t, undefined, {
+    open: false,
+    guests: true,
+  });
+  await admin((a) => a.add("klinik", "Klinik", password));
+  const [a, b, clinic] = [client(), client(), client()];
+  const { items } = await a("dispatchDemo", {}, 201);
+  assert.equal((await a("dispatch", { items })).rows.length, 3);
+  assert.equal((await b("dispatch", { items: [] })).rows.length, 0);
+  await a("deskCreate", { name: "Masa", items: [] }, 403);
+  await a("crmIssue", {}, 403);
+  await clinic("login", { login: "klinik", password });
+  const board = await clinic("dispatch", { items: [] });
+  assert.deepEqual([board.rows.length, board.guest], [0, false]);
+  // Reopening the demo closes the oldest examples of that address.
+  for (let i = 0; i < 8; i++) await b("dispatchDemo", {}, 201);
+  assert.equal((await a("dispatch", { items })).rows.length, 0);
+  // Planned transfers are never closed to make room.
+  await b("create", booking, 429);
+  const own = [];
+  for (let i = 0; i < 8; i++) {
+    await b("finish", (await b("dispatchDemo", {}, 201)).items[0]);
+    own.push(await b("create", booking, 201));
+  }
+  await b("dispatchDemo", {}, 201);
+  assert.equal((await b("dispatch", { items: own })).rows.length, 8);
+  await clinic("create", { ...booking, deskId: board.desk.id }, 201);
+
+  const browser = await webkit.launch();
+  t.after(() => browser.close());
+  const errors = [];
+  const page = await browser.newPage(devices["iPhone 15"]);
+  page.setDefaultTimeout(9000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(url);
+  await page.waitForSelector("#demoBoard");
+  await page.tap("#deskButton");
+  await page.getByRole("heading", { name: "Klinik girişi" }).waitFor();
+  await page.tap("#loginForm [type=button]");
+  await page.getByRole("heading", { name: "Karşılama planla" }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("The shared demo link opens three live examples for a guest", async (t) => {
+  const { url } = await fixture(t, undefined, { open: false, guests: true });
+  const browser = await webkit.launch();
+  t.after(() => browser.close());
+  const errors = [];
+  const page = await browser.newPage(devices["iPhone 15"]);
+  page.setDefaultTimeout(9000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(url + "/#demo");
+  await page.locator(".dispatchRow").nth(2).waitFor();
+  assert.equal(new URL(page.url()).hash, "");
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await page.screenshot({ path: "tmp/v12/guest.png" });
+  await page.reload();
+  await page.locator(".dispatchRow").nth(2).waitFor();
+  assert.equal(await page.locator(".dispatchRow").count(), 3);
+  // The three cards are three roles of the same transfer.
+  const cards = page.locator(".tourCards a");
+  const [clinic, passenger, driver] = await cards.evaluateAll((a) =>
+    a.map((x) => x.hash.slice(1).split(".")),
+  );
+  assert.deepEqual(
+    [clinic[2], passenger[2], driver[2]],
+    ["clinic", "passenger", "driver"],
+  );
+  assert.ok(clinic[0] === passenger[0] && clinic[0] === driver[0]);
+  const [tab] = await Promise.all([
+    page.waitForEvent("popup"),
+    cards.nth(1).tap(),
+  ]);
+  await tab.getByRole("button", { name: "İndim" }).tap();
+  await tab.close();
+  await cards.nth(0).tap();
+  await page.getByText("Yolcu · İndim").first().waitFor();
+  await page.getByText("Transferler").first().tap();
+  await cards.nth(2).waitFor();
+  await page.locator(".dispatchRow").first().tap();
+  await page.locator(".invite a").first().waitFor();
+  await page.screenshot({ path: "tmp/v12/guest-detail.png", fullPage: true });
+  assert.deepEqual(errors, []);
+});

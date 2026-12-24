@@ -32,7 +32,7 @@ async function matches(password, stored) {
 const decoy = hashPassword(randomBytes(16).toString("hex"));
 
 // One household or attacker usually controls a whole IPv6 /64.
-const network = (ip) =>
+export const network = (ip) =>
   ip.includes(":") && !ip.includes(".")
     ? ip.split(":").slice(0, 4).join(":")
     : ip;

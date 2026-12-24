@@ -20,6 +20,8 @@ Dosya adı verilirse şifre ekrana yazılmaz, yalnız sahibinin okuyabildiği do
 
 Şifreler scrypt özetiyle saklanır. Aynı ağdan 15 dakikada on, aynı hesaba elli hatalı denemeden sonra giriş durur. Bir klinik aynı anda en fazla 100 açık transfer tutabilir.
 
+`GUEST_DEMO=1` girişsiz denemeye izin verir. Adresin sonuna `#demo` eklenirse üç örnek transfer kendiliğinden açılır. Misafirin transferleri yalnız kendi sekmesinde görünür, dört saat sonra silinir. Misafir masa açamaz, CRM kullanamaz ve aynı ağdan en fazla 24 açık transfer oluşturabilir. Sınıra gelince en eski örnekler kapanır. Klinikler sağ üstteki **Klinik girişi** ile hesabına geçer.
+
 `OPEN_ACCESS=1` hesapsız kullanımı açar. Yalnız yerel geliştirme içindir, internete açık sunucuda kullanma. Aşağıdaki sürüm notlarında geçen **Yeni masa** seçeneği de yalnız bu modda görünür.
 
 ## v1.1 · CRM içinden canlı takip

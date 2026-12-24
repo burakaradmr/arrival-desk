@@ -13,7 +13,8 @@ function deskProfile(next) {
       notice.textContent =
         "Klinik masası oturumu değişti. Devam etmeden önce masayı kontrol et.";
   }
-  deskButton.querySelector("span").textContent = next?.name || "Klinik masası";
+  deskButton.querySelector("span").textContent =
+    next?.name || (guest ? "Klinik girişi" : "Klinik masası");
   deskButton.classList.toggle("connected", !!next);
   if (
     dialog.open &&
@@ -35,7 +36,7 @@ function loginView() {
     <label>Şifre<input name="password" type="password" required maxlength="200" autocomplete="current-password"></label>
     <div id="loginError" role="alert"></div>
     <button class="primary" type="submit">Giriş yap ${icon("arrow-right")}</button>
-    <button class="secondary" type="button">Eşleştirme koduyla bağlan</button>
+    <button class="secondary" type="button">${guest ? "Demoya dön" : "Eşleştirme koduyla bağlan"}</button>
     <footer>Yolcu ve şoförler giriş yapmaz. Klinikten gelen bağlantıyı açmaları yeterlidir.</footer>
   </form>`;
   // Both terminals. On a wide screen the form covers the left of the map.
@@ -46,6 +47,10 @@ function loginView() {
     error = $("#loginError"),
     submit = form.querySelector("[type=submit]");
   form.querySelector("[type=button]").onclick = () => {
+    if (guest) {
+      access = null;
+      return render();
+    }
     deskView("join");
     dialog.showModal();
   };
@@ -124,6 +129,11 @@ function deskView(mode) {
  <h2 id="deskTitle">${d ? esc(d.name) : "Klinik masası"}</h2>${content}<div id="deskError" role="alert"></div></form>`;
 }
 deskButton.onclick = () => {
+  if (guest && !currentDesk) {
+    access = "login";
+    notice.textContent = "";
+    return render();
+  }
   deskView();
   dialog.showModal();
 };

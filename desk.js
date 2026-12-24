@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { Accounts, validPassword } from "./accounts.js";
+import { Accounts, network, validPassword } from "./accounts.js";
 
 const week = 7 * 86400000;
 const token = () => randomBytes(32).toString("hex");
@@ -98,13 +98,31 @@ export class DeskStore {
         )
         .run(room.expires + 86400000, id);
   }
-  // One clinic must not be able to use up the capacity of the others.
-  full(desk, count) {
+  guest(req) {
+    return network(connection(req).ip);
+  }
+  // One clinic must not be able to use up the capacity of the others, and
+  // guests together leave room for 150 clinic transfers.
+  full(desk, count, guest) {
     if (this.rooms.size + count > 300) return true;
-    if (!desk) return false;
-    let own = count;
-    for (const room of this.rooms.values()) if (room.desk === desk) own++;
-    return own > 100;
+    let own = count,
+      guests = count;
+    for (const room of this.rooms.values()) {
+      if (!room.info) continue; // closed, kept briefly to tell the others
+      if (desk ? room.desk === desk : room.guest === guest) own++;
+      if (room.guest) guests++;
+    }
+    if (desk) return own > 100;
+    return !!guest && (own > 24 || guests > 150);
+  }
+  // Opening the shared demo link again must keep working. Close the oldest
+  // examples from the same address, never a transfer someone planned.
+  recycle(guest, count) {
+    for (const [id, room] of this.rooms) {
+      if (!this.full(null, count, guest)) return;
+      if (room.guest === guest && (room.info?.demo || !room.info))
+        this.rooms.delete(id);
+    }
   }
   sweep() {
     for (const table of [

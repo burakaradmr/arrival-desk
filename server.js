@@ -94,18 +94,19 @@ function syncFlight(r, data) {
   }
   return before !== JSON.stringify(r.info);
 }
-// open lets anyone plan transfers without an account. Only for local use.
+// open lets anyone plan transfers and create desks without an account. Only for
+// local use. guests may try transfers in their own tab, without a desk or CRM.
 export function create(
   now = Date.now,
   source = board,
   file = ":memory:",
-  { open = false } = {},
+  { open = false, guests = false } = {},
 ) {
   const store = new DeskStore(file, now, open),
     rooms = store.rooms;
   const codes = pickupCodes(now);
   const crm = new Crm(store, source, addRoom);
-  function addRoom(info, desk, externalId, approved = false) {
+  function addRoom(info, desk, externalId, approved = false, guest) {
     const keys = Object.fromEntries(
       roles.map((role) => [role, randomBytes(24).toString("hex")]),
     );
@@ -114,6 +115,7 @@ export function create(
     const room = {
       keys,
       desk,
+      guest,
       externalId,
       expires: Math.max(now(), info.flight?.eta || 0) + 4 * 3600000,
       people: { passenger: { stage: 0 }, driver: { stage: 0 } },
@@ -141,7 +143,7 @@ export function create(
       };
     }
   }
-  function dispatchDemo(desk) {
+  function dispatchDemo(desk, guest) {
     // Demo times and airport positions are fictional. Use the same state and
     // role links as normal transfers so the three views can be tested together.
     const time = now();
@@ -176,6 +178,9 @@ export function create(
           },
         },
         desk,
+        undefined,
+        false,
+        guest,
       );
       const room = rooms.get(item.id);
       if (i < 2) approve(room);
@@ -307,11 +312,13 @@ export function create(
       // checked against the key in the invitation.
       if (
         !open &&
+        !guests &&
         !device &&
         ["flights", "create", "dispatchDemo", "dispatch"].includes(b.action)
       )
         return reply(401);
       if (b.action === "flights") return reply(200, await source());
+      const guest = !open && !device ? store.guest(req) : undefined;
       const authorized = () => !!desk && store.device(req)?.desk === desk;
       if (b.action?.startsWith("crm")) {
         if (!device || b.deskId !== desk) return reply(403);
@@ -330,8 +337,9 @@ export function create(
       )
         return reply(409);
       if (b.action === "dispatchDemo") {
-        if (store.full(desk, 3)) return reply(429);
-        return reply(201, { items: dispatchDemo(desk) });
+        if (guest) store.recycle(guest, 3);
+        if (store.full(desk, 3, guest)) return reply(429);
+        return reply(201, { items: dispatchDemo(desk, guest) });
       }
       if (b.action === "dispatch") {
         if (!Array.isArray(b.items) || b.items.length > 24) return reply(400);
@@ -371,7 +379,12 @@ export function create(
             a.priority - b.priority ||
             (a.pickup ?? Infinity) - (b.pickup ?? Infinity),
         );
-        return reply(200, { rows, checked, desk: store.profile(device) });
+        return reply(200, {
+          rows,
+          checked,
+          desk: store.profile(device),
+          guest: !!guest,
+        });
       }
       if (b.action === "create") {
         const walk = Number(b.walk ?? 4),
@@ -418,7 +431,7 @@ export function create(
           checked = data.checked;
         }
         if (desk && !authorized()) return reply(403);
-        if (store.full(desk, 1)) return reply(429);
+        if (store.full(desk, 1, guest)) return reply(429);
         if (!validPin(b.pin, b.terminal) || !clean(b.plate) || !clean(b.driver))
           return reply(400);
         return reply(
@@ -443,6 +456,9 @@ export function create(
               demo: b.demo === true,
             },
             desk,
+            undefined,
+            false,
+            guest,
           ),
         );
       }
@@ -730,6 +746,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     Date.now,
     board,
     process.env.DESK_DB || ".state/" + filename + ".sqlite",
-    { open: process.env.OPEN_ACCESS === "1" },
+    {
+      open: process.env.OPEN_ACCESS === "1",
+      guests: process.env.GUEST_DEMO === "1",
+    },
   ).listen(Number(process.env.PORT || 8037), process.env.HOST || "127.0.0.1");
 }

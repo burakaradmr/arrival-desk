@@ -399,7 +399,8 @@ function vehicleCard(info) {
 }
 // Whether this browser may plan transfers. Null until the server has answered.
 // Invited passengers and drivers never need it.
-let access = null;
+let access = null,
+  guest = false;
 function render() {
   finishSwipe();
   document.documentElement.lang = language;
@@ -423,7 +424,7 @@ function render() {
   }
   if (!session) {
     panel.innerHTML =
-      '<form><div class="options"><div id="board"></div>' +
+      '<form><div class="options"><div id="tour"></div><div id="board"></div>' +
       '<div class="topline"><div><div class="eyebrow">Dış hatlar · Gelen yolcu</div><h1>Karşılama planla</h1></div>' +
       '<div class="demoLinks"><button type="button" class="try" data-act="dispatch-demo" id="demoBoard" hidden>Takip demosu</button>' +
       btn("demo", "T2 demosu", "plane-landing", "try") +
@@ -441,6 +442,7 @@ function render() {
       "<footer>Örnek işaret resmî VIP durağı değildir. Terminali ve bekleme alanını teyit et.</footer></div></form>";
     populateFlights();
     refreshBoard();
+    tourView();
     return;
   }
   if (!state) return;
@@ -979,6 +981,8 @@ panel.onclick = async (e) => {
     return;
   }
   if (act === "dispatch-demo") {
+    // A visitor from the shared link starts at the top of the page.
+    const shared = autoDemo;
     const button = $("#demoBoard"),
       el = $("#board");
     button.disabled = true;
@@ -990,8 +994,9 @@ panel.onclick = async (e) => {
           "transfers",
           JSON.stringify([...items, ...saved()].slice(0, 24)),
         );
+      if (shared) await startTour(items[1]);
       await refreshBoard(true);
-      if (el.isConnected) el.scrollIntoView({ block: "nearest" });
+      if (el.isConnected && !shared) el.scrollIntoView({ block: "nearest" });
     } catch {
       if (el.isConnected)
         notice.textContent =
@@ -1091,9 +1096,13 @@ function boot() {
   focused = false;
   panel.innerHTML = "";
   notice.textContent = "";
-  const [id, key, r] = location.hash.slice(1).split(".");
-  session = id ? { id, key } : null;
-  language = r === "passenger" ? "en" : "tr";
+  const [id, key, r, preferred] = location.hash.slice(1).split(".");
+  session = key ? { id, key } : null;
+  language = Object.hasOwn(languages, preferred)
+    ? preferred
+    : r === "passenger"
+      ? "en"
+      : "tr";
   if (!session) {
     terminal = "T2";
     pin = start;
@@ -1107,6 +1116,10 @@ function boot() {
   document.querySelector("aside").scrollTop = 0;
   window.scrollTo(0, 0);
   render();
+  if (location.hash === "#demo") {
+    autoDemo = !saved().length;
+    history.replaceState(null, "", "/");
+  }
   if (!session)
     poll = setInterval(() => {
       if (!document.hidden) refreshBoard();

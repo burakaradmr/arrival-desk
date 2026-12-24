@@ -9,7 +9,7 @@ import { create as createServer } from "../server.js";
 export async function fixture(
   t,
   source = async () => ({ rows: [] }),
-  { open = true } = {},
+  { open = true, guests = false } = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), "arrival-test-"));
   const file = join(dir, "test.sqlite");
@@ -22,7 +22,7 @@ export async function fixture(
     });
   }
   async function start() {
-    server = createServer(() => time, source, file, { open }).listen(
+    server = createServer(() => time, source, file, { open, guests }).listen(
       0,
       "127.0.0.1",
     );

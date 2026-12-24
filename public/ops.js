@@ -686,6 +686,32 @@ function displayBoard(el, items, { rows, checked }) {
   show(Number(list.dataset.index || 0));
 }
 let boardRequest = 0;
+// Set by the shared demo link. Opens the examples once access is known.
+let autoDemo = false;
+// Three views of one example transfer, for someone seeing the product first.
+async function startTour(item) {
+  const { invites } = await api("read", item);
+  sessionStorage.setItem("tour", JSON.stringify({ ...item, invites }));
+  tourView();
+}
+function tourView() {
+  let tour;
+  try {
+    tour = JSON.parse(sessionStorage.getItem("tour"));
+  } catch {}
+  const box = $("#tour");
+  if (!box || !tour || !saved().some((i) => i.id === tour.id)) return;
+  const card = (role, key, image, title, text) =>
+    `<a href="/#${esc([tour.id, key, role].join("."))}${role === "clinic" ? "" : '.tr" target="_blank" rel="noreferrer'}">${icon(image)}<span><b>${title}</b><small>${text}</small></span>${icon("arrow-right")}</a>`;
+  box.innerHTML = `<div class="tour"><div class="eyebrow">Canlı demo</div>
+    <h1>Bir transfer, üç ekran</h1>
+    <p>Hasta ve şoför ekranları yeni sekmede açılır. Birinde yaptığın adım birkaç saniye içinde diğerlerinde görünür.</p>
+    <div class="tourCards">
+    ${card("clinic", tour.key, "users", "Klinik sekreteri", "Uçuşu, aracı ve bekleme süresini izler")}
+    ${card("passenger", tour.invites.passenger, "person-standing", "Hasta", "İndiğini, bagajını aldığını bildirir")}
+    ${card("driver", tour.invites.driver, "car-front", "Şoför", "Kaydırarak görevi kabul eder, yola çıkar")}
+    </div><small>Kişiler, uçuş ve konumlar kurgusaldır.</small></div>`;
+}
 async function refreshBoard(force = false) {
   const el = $("#board");
   if (!el || (!force && el.dataset.loading)) return;
@@ -695,12 +721,16 @@ async function refreshBoard(force = false) {
   try {
     const result = await api("dispatch", { items });
     if (el.isConnected && seq === boardRequest) {
+      guest = !!result.guest;
       if (access !== "granted") {
         access = "granted";
         currentDesk = result.desk;
         deskProfile(result.desk);
         map.setView(pin, 17, { animate: false });
-        return render();
+        render();
+        if (autoDemo && !result.rows.length) $("#demoBoard").click();
+        autoDemo = false;
+        return;
       }
       deskProfile(result.desk);
       displayBoard(el, items, result);
