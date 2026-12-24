@@ -262,9 +262,34 @@ test("The introduction page opens three roles of one transfer outside the app", 
     return tab;
   };
   const patient = await open("passenger");
-  await patient.getByRole("button", { name: "İndim" }).tap();
+  await patient.getByText("Klinik onayı bekleniyor").waitFor();
   const clinic = await open("clinic");
+  await clinic.locator("[data-act=approve]").waitFor();
+  assert.ok(
+    await clinic.evaluate(
+      () =>
+        document.querySelector("[data-act=approve]").getBoundingClientRect()
+          .bottom < innerHeight,
+    ),
+  );
+  assert.equal(await clinic.locator(".invite").count(), 0);
+  await clinic.screenshot({ path: "tmp/v14/onay.png" });
+  await clinic.tap("[data-act=approve]");
+  // The passenger starts close by, with the walk to the meeting point.
+  await patient.getByText("Yürüyerek").waitFor();
+  await patient.waitForTimeout(600);
+  assert.ok((await patient.evaluate(() => map.getZoom())) >= 16);
+  await patient.screenshot({ path: "tmp/v14/hasta.png" });
+  await patient.tap("#trip");
+  await patient.waitForTimeout(600);
+  assert.ok((await patient.evaluate(() => map.getZoom())) <= 13);
+  await patient.screenshot({ path: "tmp/v14/hasta-rota.png" });
+  await patient.tap("#trip");
+  await patient.waitForTimeout(600);
+  assert.ok((await patient.evaluate(() => map.getZoom())) >= 16);
+  await patient.getByRole("button", { name: "İndim" }).tap();
   await clinic.getByText("Yolcu · İndim").first().waitFor();
+  await clinic.screenshot({ path: "tmp/v14/klinik.png" });
   await clinic.getByText("Transferler").first().tap();
   await clinic.locator(".dispatchRow").nth(2).waitFor();
   const driver = await open("driver");

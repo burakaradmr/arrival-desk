@@ -198,6 +198,7 @@ Promise.allSettled([city()])
     () => (notice.textContent = t("Harita yüklenemedi", "Map unavailable")),
   );
 // The car glides between two reports, like a live location in a chat.
+let wholeTrip = false;
 let car = null,
   carFrame = 0,
   way = null,
@@ -259,7 +260,7 @@ const roadText = (road) =>
 // Any touch on the map means the reader wants to look around on their own.
 $("#map").addEventListener("pointerdown", () => {
   following = false;
-  $("#follow").hidden = !way;
+  $("#follow").hidden = !document.body.dataset.map;
 });
 $("#follow").onclick = () => {
   following = true;
@@ -288,13 +289,15 @@ function draw() {
     placeCar(null);
     $("#follow").hidden = true;
     $("#hint").textContent = "";
+    $("#hint").dataset.html = "";
+    document.body.dataset.map = "";
     return;
   }
   const road =
     active && state.people.driver.stage < 2 && state.people.driver.pos
       ? state.people.driver.road
       : null;
-  if (state?.path)
+  if (state?.path && !(state.role === "passenger" && !wholeTrip))
     way = L.polyline(state.path, {
       interactive: false,
       color: "#1165bd",
@@ -336,32 +339,64 @@ function draw() {
     if (role === "driver") carHtml = html;
     else markers.push(marker(p, html));
   }
-  if (!road && document.body.classList.contains("tracking")) focused = 1;
+  // The passenger only walks the last metres. Start there and keep the driver's
+  // trip one tap away.
+  const passenger = state?.role === "passenger" && active;
+  const nearby = passenger && !wholeTrip;
+  const walker = passenger && state.people.passenger;
+  const steps =
+    walker?.pos && !walker.arrived && bounds.includes(walker.pos)
+      ? map.distance(walker.pos, target) * 1.25
+      : 0;
+  if (steps > 25)
+    markers.push(
+      L.polyline([walker.pos, target], {
+        interactive: false,
+        color: "#1165bd",
+        weight: 4,
+        dashArray: "1 9",
+        lineCap: "round",
+      }).addTo(map),
+    );
+  const mode = !road && !nearby ? "" : nearby ? "walk" : "trip";
+  if (mode !== document.body.dataset.map) {
+    document.body.dataset.map = mode;
+    if (Number(focused) > 1 || mode) focused = 1;
+  }
   placeCar(carHtml && state.people.driver.pos, carHtml);
-  $("#follow").hidden = following || !road;
+  $("#follow").hidden = following || !(road || nearby);
   $("#follow").innerHTML = icon("locate-fixed");
-  $("#follow").setAttribute(
-    "aria-label",
-    t("Şoförü takip et", "Follow the driver"),
-  );
-  document.body.classList.toggle("tracking", !!road);
-  if (road) {
-    // Show the whole way, and zoom in as the car comes closer.
-    const box = L.latLngBounds([...bounds, ...(state.path ?? [])]);
-    const options = {
-      paddingTopLeft: [36, 72],
-      paddingBottomRight: [64, 88],
-      maxZoom: 16,
-    };
+  $("#follow").setAttribute("aria-label", t("Haritayı ortala", "Center map"));
+  if (mode) {
+    const close = state.people.driver.pos;
+    const box = L.latLngBounds(
+      nearby
+        ? [
+            target,
+            ...(steps ? [walker.pos] : []),
+            ...(close && map.distance(close, target) < 700 ? [close] : []),
+          ]
+        : [...bounds, ...(state.path ?? [])],
+    );
+    const limit = nearby ? 18 : 16;
     map.invalidateSize({ pan: false });
-    const best = Math.min(16, map.getBoundsZoom(box, false, L.point(100, 160)));
+    // Zoom in as the car or the passenger comes closer.
+    const best = Math.min(
+      limit,
+      map.getBoundsZoom(box, false, L.point(110, nearby ? 242 : 190)),
+    );
     if (
       following &&
       (Number(focused) < 2 ||
         best > map.getZoom() ||
         !map.getBounds().pad(-0.05).contains(box))
     ) {
-      map.fitBounds(box, { ...options, animate: Number(focused) >= 2 });
+      map.fitBounds(box, {
+        paddingTopLeft: [46, 82],
+        paddingBottomRight: [64, nearby ? 160 : 108],
+        maxZoom: limit,
+        animate: Number(focused) >= 2,
+      });
       focused = Math.max(2, bounds.length);
     }
   } else if (active && bounds.length > 1 && bounds.length > Number(focused)) {
@@ -373,24 +408,43 @@ function draw() {
     });
     focused = bounds.length;
   }
-  $("#hint").innerHTML = road
-    ? icon("car-front") +
-      "<strong>" +
-      roadText(road) +
-      "</strong>" +
-      (Date.now() - road.time > 25000 && !state.info.demo
-        ? t(" · eski", " · stale")
-        : "")
-    : active && bounds.length > 1
-      ? ""
-      : icon("flag") +
+  const stale =
+    road && Date.now() - road.time > 25000 && !state.info.demo
+      ? t(" · eski", " · stale")
+      : "";
+  const rows = [];
+  if (nearby && steps > 25)
+    rows.push(
+      `<span>${icon("flag")}<strong>${t("Yürüyerek", "On foot")} ${Math.ceil(steps / 75)} ${word("minute")} · ${kilometers(steps)}</strong></span>`,
+    );
+  if (road)
+    rows.push(
+      passenger
+        ? `<button type="button" id="trip">${icon(nearby ? "car-front" : "flag")}<strong>${nearby ? roleName("driver") + " " + roadText(road) + stale : t("Buluşma noktası", "Meeting point")}</strong>${icon("arrow-right")}</button>`
+        : `<span>${icon("car-front")}<strong>${roadText(road)}</strong>${stale}</span>`,
+    );
+  if (!rows.length && !(active && bounds.length > 1))
+    rows.push(
+      icon("flag") +
         (state
           ? t("Buluşma noktası", "Meeting point")
           : t(
               "Noktayı seçmek için haritaya dokun",
               "Tap the map to set the meeting point",
-            ));
+            )),
+    );
+  const hint = rows.join("");
+  if ($("#hint").dataset.html !== hint) {
+    $("#hint").dataset.html = hint;
+    $("#hint").innerHTML = hint;
+  }
 }
+$("#hint").onclick = (e) => {
+  if (!e.target.closest("#trip")) return;
+  wholeTrip = !wholeTrip;
+  following = true;
+  draw();
+};
 map.on("click", (e) => {
   if (session || access !== "granted") return;
   if (
@@ -713,16 +767,18 @@ function render() {
       (pending ? "Onay bekliyor" : t("Karşılama açık", "Pickup active")) +
       (clinic ? "" : " · " + roleName(role)),
     pending
-      ? "Davetler hazır"
+      ? "Karşılamayı onayla"
       : clinic
         ? "Karşılama takibi"
         : me.arrived
           ? t("Noktaya vardın", "You’ve arrived")
           : t("Buluşma noktan", "Your pickup point"),
     pending
-      ? "Bağlantıları ayrı ayrı ilet. Onayına kadar konumlar gizli kalır."
+      ? "Aracı ve uçuşu kontrol et. Onaylayınca yolcu ve şoförün ekranı açılır, konumlar görünür."
       : instruction,
   );
+  if (clinic && pending && !conflict)
+    html += btn("approve", "Onayla", "check", "primary");
   if (clinic && state.externalId)
     html += '<p class="crmRef">CRM · ' + esc(state.externalId) + "</p>";
   if (clinic) html = '<a class="home" href="#">← Transferler</a>' + html;
@@ -877,9 +933,10 @@ function render() {
     }
   }
   if (clinic) {
+    let invites = "";
     for (const r of ["passenger", "driver"]) {
       if (!state.invites[r]) continue;
-      html +=
+      invites +=
         '<div class="invite"><a rel="noreferrer" target="_blank" href="' +
         link(r) +
         '">' +
@@ -889,6 +946,15 @@ function render() {
         btn("wa-" + r, "WhatsApp", "send", "share") +
         "</div>";
     }
+    // A replacement driver has a new link that still has to be sent.
+    const resend =
+      info.reassigned &&
+      !people?.driver.stage &&
+      people?.driver.acceptedAt == null;
+    // A connected CRM delivers the links itself. Otherwise this is the only way
+    // to reach the passenger and the driver.
+    if (invites && !info.linked && !sessionStorage.getItem("sunum"))
+      html += `<details class="invites" ${invitesOpen || resend ? "open" : ""}><summary>${icon("send")}Bağlantıları elle gönder</summary>${invites}<footer>Bağlantılar kişiye özel. Yalnız ilgili kişiyle paylaş.</footer></details>`;
     if (
       info.reassigned &&
       !unassigned &&
@@ -901,10 +967,6 @@ function render() {
         "<strong>Yeni daveti " +
         esc(info.driver) +
         " ile paylaş.</strong></div>";
-    html +=
-      "<footer>Bağlantılar kişiye özel. Yalnız ilgili kişiyle paylaş.</footer>";
-    if (pending && !conflict)
-      html += btn("approve", "Karşılamayı onayla", "check", "primary");
     if (!unassigned && !people?.driver.stage)
       html += btn("reassign", "Şoförü değiştir", "users", "secondary");
     html += btn("finish", pending ? "İptal et" : "Transferi bitir", "x", "end");
@@ -918,6 +980,15 @@ function render() {
   details.append(...panel.querySelectorAll(".ticket,.person"));
   trip.append(details);
 }
+let invitesOpen = false;
+panel.addEventListener(
+  "toggle",
+  (e) => {
+    if (e.target.matches?.(".invites") && e.target.isConnected)
+      invitesOpen = e.target.open;
+  },
+  true,
+);
 async function api(action, body = {}) {
   const res = await fetch("/api", {
     method: "POST",
@@ -1297,6 +1368,7 @@ function boot() {
   previous = "";
   focused = false;
   following = true;
+  wholeTrip = false;
   placeCar(null);
   panel.innerHTML = "";
   notice.textContent = "";

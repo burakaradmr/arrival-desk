@@ -1884,12 +1884,53 @@ body[data-view="login"] #deskButton {
   display: none;
 }
 @media (max-width: 850px) {
-  body.tracking section {
+  body:is([data-map="walk"], [data-map="trip"]) section {
     height: 44svh;
   }
 }
 @media (min-width: 851px) {
-  body.tracking section {
+  body:is([data-map="walk"], [data-map="trip"]) section {
     height: clamp(320px, 30vw, 460px);
+  }
+}
+#hint:has(span, button) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding-block: 4px;
+}
+#hint :is(span, button) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  white-space: nowrap;
+}
+#hint button {
+  pointer-events: auto;
+}
+#hint span + button {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+#hint button .ico:last-child {
+  margin-left: auto;
+  width: 16px;
+}
+.invites summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: var(--type-label);
+}
+@media (max-width: 850px) {
+  body[data-map="walk"] section {
+    height: 52svh;
   }
 }

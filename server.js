@@ -70,6 +70,10 @@ const demoStarts = {
   Ada: { lat: 36.921, lng: 30.665 },
 };
 const demoSpeed = 10;
+// Where an example passenger is after each reported stage: inside the terminal,
+// then on foot to the meeting point.
+const demoExit = { lat: 36.89865, lng: 30.8009 };
+const demoWalk = [0, 0, 0.05, 0.15, 0.3, 0.6, 1];
 function drive(r) {
   const d = r.people?.driver;
   if (!r.info?.demo || r.status !== "active" || !d || d.stage > 1) return;
@@ -78,6 +82,16 @@ function drive(r) {
   return { d, trip };
 }
 function moveDemo(r, time) {
+  const p = r.people?.passenger;
+  if (r.info?.demo && r.status === "active" && p && !p.arrived) {
+    const f = demoWalk[p.stage];
+    p.pos = {
+      lat: demoExit.lat + (r.info.pin.lat - demoExit.lat) * f,
+      lng: demoExit.lng + (r.info.pin.lng - demoExit.lng) * f,
+      time,
+      demo: true,
+    };
+  }
   const found = drive(r);
   if (!found) return;
   const { d, trip } = found;
@@ -198,15 +212,7 @@ export function create(
   }
   function approve(r) {
     r.status = "active";
-    if (r.info.demo) {
-      r.people.passenger.pos = {
-        lat: 36.8997671,
-        lng: 30.8015879,
-        time: now(),
-        demo: true,
-      };
-      moveDemo(r, now());
-    }
+    moveDemo(r, now());
   }
   function dispatchDemo(desk, guest) {
     // Demo times and airport positions are fictional. Use the same state and

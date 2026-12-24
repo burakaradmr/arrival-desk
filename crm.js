@@ -346,6 +346,8 @@ export class Crm {
         phone: "",
         note: "",
         demo: false,
+        // The CRM received the invitations and sends them itself.
+        linked: single || undefined,
       };
     }
     if (count && this.store.full(desk, count))

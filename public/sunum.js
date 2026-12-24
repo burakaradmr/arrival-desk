@@ -25,7 +25,8 @@ async function prepare() {
   let shown = await current();
   if (!shown) {
     const { items } = await api("dispatchDemo", {});
-    const item = items[1];
+    // Still waiting for the clinic, so the visitor approves it.
+    const item = items[2];
     const { invites } = await api("read", item);
     sessionStorage.setItem("transfers", JSON.stringify(items));
     sessionStorage.setItem(

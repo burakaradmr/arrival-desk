@@ -43,7 +43,7 @@ test("Onay, GPS, varış ve kapatma", async (ctx) => {
   await c.locator("#map").click({ position: { x: 210, y: 145 } });
   await c.fill("textarea", "T1 arrivals");
   await c.click("[data-act=create]");
-  await c.waitForSelector(".invite a");
+  await c.waitForSelector(".invite a", { state: "attached" });
   const [p, d] = await Promise.all(
     (
       await c.locator(".invite a").evaluateAll((as) => as.map((a) => a.href))

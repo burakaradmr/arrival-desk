@@ -1,6 +1,12 @@
-# Arrival Desk v1.3 adayı · Antalya Havalimanı
+# Arrival Desk v1.4 adayı · Antalya Havalimanı
 
 Klinik, yolcu ve şoför için örnek VIP karşılama uygulaması. Node 24 ile `npm ci`, ardından `npm start` çalıştırılır. Yerel adres http://127.0.0.1:8037. PORT ve HOST değiştirilebilir. Tarayıcı testleri için `npx playwright-core install chromium webkit` ardından `npm test` çalıştırılır.
+
+## v1.4 · Onay ve yolcu haritası
+
+Yolcunun haritası buluşma noktasına yakından açılır, yürüyeceği yönü ve yaklaşık mesafeyi gösterir. Çizgi kuş uçuşudur, bina içi yol tarifi değildir. Alttaki şoför satırı bütün rotayı açar.
+
+Onay düğmesi klinik ekranının üstündedir. API ile gelen transferde davetleri CRM gönderdiği için bağlantı satırı görünmez. Elle veya CSV ile açılan transferde **Bağlantıları elle gönder** altında durur.
 
 ## v1.3 · Şoförün canlı konumu
 

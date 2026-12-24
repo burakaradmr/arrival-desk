@@ -87,3 +87,11 @@ footer {
     transition: none;
   }
 }
+ol {
+  margin: 0;
+  padding-left: 1.3em;
+  color: #c3ced5;
+}
+li + li {
+  margin-top: 6px;
+}

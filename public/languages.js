@@ -8,6 +8,14 @@ const languages = {
   tr: "Türkçe",
 };
 const messages = {
+  "On foot": ["Zu Fuß", "Пешком", "Till fots", "Til fots", "Til fods"],
+  "Center map": [
+    "Karte zentrieren",
+    "Центрировать карту",
+    "Centrera kartan",
+    "Sentrer kartet",
+    "Centrér kortet",
+  ],
   Passenger: ["Fahrgast", "Пассажир", "Passagerare", "Passasjer", "Passager"],
   Driver: ["Fahrer", "Водитель", "Förare", "Sjåfør", "Chauffør"],
   Clinic: ["Klinik", "Клиника", "Klinik", "Klinikk", "Klinik"],
