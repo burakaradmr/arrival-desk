@@ -1,0 +1,380 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Arrival Desk · Klinik CRM",
+    "version": "1.2.0",
+    "description": "Klinik onayı gerektiren AYT transferleri. Sunucu adresini kendi Arrival Desk adresinle değiştir."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "paths": {
+    "/api/v1/transfers": {
+      "post": {
+        "operationId": "createTransfer",
+        "summary": "Onay bekleyen transfer oluştur",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Booking"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Aynı kayıt mevcut",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transfer"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Oluşturuldu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transfer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Geçersiz veya süresi dolmuş API anahtarı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Aynı kodla farklı veri",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Alan veya uçuş hatası",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Sunucu kapasitesi dolu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "İstek işlenemedi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listTransfers",
+        "summary": "Bu masanın CRM ve CSV kayıtlarını listele",
+        "responses": {
+          "200": {
+            "description": "Durumlar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Transfer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Geçersiz veya süresi dolmuş API anahtarı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transfers/{externalId}": {
+      "get": {
+        "operationId": "getTransfer",
+        "summary": "Transfer durumunu sorgula",
+        "parameters": [
+          {
+            "name": "externalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Durum",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transfer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Geçersiz veya süresi dolmuş API anahtarı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kayıt bulunamadı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Booking": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "externalId",
+          "driver",
+          "plate",
+          "terminal",
+          "lat",
+          "lng"
+        ],
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "driver": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "plate": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 15
+          },
+          "terminal": {
+            "type": "string",
+            "enum": [
+              "T1",
+              "T2"
+            ]
+          },
+          "lat": {
+            "type": "number",
+            "minimum": 36.891,
+            "maximum": 36.922,
+            "description": "T2 için 36.907'nin altında, T1 için 36.907 ve üstü."
+          },
+          "lng": {
+            "type": "number",
+            "minimum": 30.79,
+            "maximum": 30.819
+          },
+          "vehicleClass": {
+            "type": "string",
+            "enum": [
+              "van",
+              "sedan",
+              "suv"
+            ],
+            "default": "van"
+          },
+          "vehicle": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 40
+          },
+          "flight": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 20,
+            "description": "Geliş panosunda tek eşleşmesi olan uçuş kodu."
+          },
+          "travel": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 180,
+            "default": 10
+          },
+          "walk": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "default": 4
+          },
+          "buffer": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 180,
+            "default": 30
+          }
+        },
+        "example": {
+          "externalId": "TEST-001",
+          "driver": "Deniz",
+          "plate": "07 DEMO",
+          "terminal": "T2",
+          "lat": 36.90021,
+          "lng": 30.80166,
+          "vehicleClass": "van",
+          "vehicle": "V-Class",
+          "travel": 10,
+          "walk": 4,
+          "buffer": 30
+        }
+      },
+      "Transfer": {
+        "type": "object",
+        "required": [
+          "externalId",
+          "transferId",
+          "status"
+        ],
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "transferId": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 12
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "closed",
+              "cancelled",
+              "completed",
+              "expired"
+            ]
+          },
+          "driver": {
+            "type": "string",
+            "enum": [
+              "assigned",
+              "declined",
+              "accepted",
+              "driving",
+              "arrived",
+              "met"
+            ]
+          },
+          "passenger": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "landed",
+              "passport",
+              "baggage",
+              "collected",
+              "walking",
+              "arrived"
+            ]
+          },
+          "verifiedAt": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Buluşma kodunun doğrulandığı Unix zamanı, milisaniye. Yalnız açık transferler için."
+          },
+          "acceptedAt": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Unix zamanı, milisaniye."
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "row": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

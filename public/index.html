@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Arrival Desk · Antalya</title>
+    <link rel="icon" href="/mark.svg" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/inter-variable.woff2"
+    />
+    <link rel="stylesheet" href="/leaflet.css" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/leaflet.js"></script>
+    <script defer src="/languages.js"></script>
+    <script defer src="/ops.js"></script>
+    <script defer src="/csv.js"></script>
+    <script defer src="/crm.js"></script>
+    <script defer src="/desk.js"></script>
+    <script defer src="/swipe.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">Arrival Desk</div>
+      <div class="local">
+        <span><i class="ico plane-landing"></i> Antalya Airport · AYT</span>
+      </div>
+      <div class="local"><time id="localTime"></time><span>TRT</span></div>
+      <button id="deskButton" type="button" aria-haspopup="dialog" hidden>
+        <i class="ico" style="--src: url(/users.svg)" aria-hidden="true"></i
+        ><span>Klinik masası</span>
+      </button>
+      <span id="role"></span
+      ><select id="lang" hidden aria-label="Language"></select>
+    </header>
+    <dialog id="deskDialog" aria-labelledby="deskTitle"></dialog>
+    <dialog id="assignmentDialog" aria-labelledby="assignmentTitle"></dialog>
+    <dialog id="codeDialog" aria-labelledby="codeTitle"></dialog>
+    <main>
+      <section>
+        <div id="map"></div>
+        <div class="badge">
+          <i class="ico plane-landing"></i>AYT <span>Antalya</span
+          ><b id="terminal"></b>
+        </div>
+        <div id="hint"></div>
+      </section>
+      <aside>
+        <div id="panel"></div>
+        <div id="notice" role="status"></div>
+      </aside>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,212 @@
+import { DatabaseSync } from "node:sqlite";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+
+const week = 7 * 86400000;
+const token = () => randomBytes(32).toString("hex");
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+
+// Single server process per database. Room documents never include live fixes.
+export class DeskStore {
+  constructor(file, now) {
+    this.now = now;
+    if (file !== ":memory:")
+      mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    const db = (this.db = new DatabaseSync(file));
+    db.exec(`
+      PRAGMA secure_delete=ON;
+      CREATE TABLE IF NOT EXISTS crm_keys(desk TEXT PRIMARY KEY,hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS crm_links(desk TEXT NOT NULL,external TEXT NOT NULL,room TEXT UNIQUE NOT NULL,hash TEXT NOT NULL,closed TEXT,expires INTEGER NOT NULL,PRIMARY KEY(desk,external));
+      CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, body TEXT NOT NULL, expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS devices(hash TEXT PRIMARY KEY, desk TEXT NOT NULL, name TEXT NOT NULL, owner INTEGER NOT NULL, expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS pairing(hash TEXT PRIMARY KEY, desk TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL);
+    `);
+    this.put = db.prepare("INSERT OR REPLACE INTO rooms VALUES(?,?,?)");
+    this.drop = db.prepare("DELETE FROM rooms WHERE id=?");
+    this.lookup = db.prepare(
+      "SELECT desk,name,owner FROM devices WHERE hash=? AND expires>?",
+    );
+    this.pending = new Map();
+    this.attempts = new Map();
+    this.sweep();
+    this.rooms = new Map(
+      db
+        .prepare("SELECT id,body FROM rooms")
+        .all()
+        .map(({ id, body }) => [id, JSON.parse(body)]),
+    );
+  }
+  save(id, room) {
+    if (!room.desk) return;
+    if (room.status === "done") {
+      if (room.externalId) {
+        this.db
+          .prepare(
+            "UPDATE crm_links SET closed=?,expires=? WHERE room=? AND closed IS NULL",
+          )
+          .run(room.outcome ?? "closed", this.now() + 86400000, id);
+      }
+      this.drop.run(id);
+      return;
+    }
+    const body = JSON.stringify(room, (k, v) =>
+      k === "pos" && !v?.demo ? undefined : v,
+    );
+    this.put.run(id, body, room.expires);
+    if (room.externalId)
+      this.db
+        .prepare(
+          "UPDATE crm_links SET expires=? WHERE room=? AND closed IS NULL",
+        )
+        .run(room.expires + 86400000, id);
+  }
+  sweep() {
+    for (const table of [
+      "rooms",
+      "devices",
+      "pairing",
+      "crm_keys",
+      "crm_links",
+    ])
+      this.db
+        .prepare("DELETE FROM " + table + " WHERE expires<=?")
+        .run(this.now());
+    for (const [hash, until] of this.pending)
+      if (until <= this.now()) this.pending.delete(hash);
+    for (const [ip, a] of this.attempts)
+      if (a.until <= this.now()) this.attempts.delete(ip);
+  }
+  cookieHash(req) {
+    const value = req.headers.cookie?.match(
+      /(?:^|;\s*)ad_device=([0-9a-f]{64})(?:;|$)/,
+    )?.[1];
+    return value ? digest(value) : null;
+  }
+  device(req) {
+    const hash = this.cookieHash(req);
+    if (!hash) return null;
+    const row = this.lookup.get(hash, this.now());
+    return row ? { ...row, hash } : null;
+  }
+  profile(device) {
+    if (!device) return null;
+    const { desk, name, owner } = device;
+    const { count } = this.db
+      .prepare("SELECT count(*) count FROM devices WHERE desk=? AND expires>?")
+      .get(desk, this.now());
+    return { id: desk, name, owner: !!owner, count };
+  }
+  handle(b, req, res, reply) {
+    const device = this.device(req),
+      db = this.db;
+    const cookie = (val) =>
+      res.setHeader(
+        "Set-Cookie",
+        `ad_device=${val}; Path=/; Max-Age=${val ? week / 1000 : 0}; HttpOnly; SameSite=Strict${req.socket.encrypted || process.env.SECURE_COOKIE === "1" ? "; Secure" : ""}`,
+      );
+    // Verify that this browser returns our HttpOnly cookie before consuming
+    // a pairing code or replacing any existing clinic links.
+    if (b.action === "deskPrepare") {
+      if (device) return reply(409);
+      if (this.pending.size >= 1000) return reply(429);
+      const value = token();
+      this.pending.set(digest(value), this.now() + 60000);
+      cookie(value);
+      return reply(200, { ok: true });
+    }
+    const hash = this.cookieHash(req);
+    if (b.action === "deskCreate" || b.action === "deskJoin") {
+      if (device) return reply(409);
+      if (!(this.pending.get(hash) > this.now())) return reply(412);
+      this.pending.delete(hash);
+    }
+    const connect = (desk, name, owner) =>
+      db
+        .prepare("INSERT INTO devices VALUES(?,?,?,?,?)")
+        .run(hash, desk, name, owner, this.now() + week);
+    if (b.action === "deskCreate") {
+      const name = typeof b.name === "string" ? b.name.trim() : "";
+      if (
+        !name ||
+        name.length > 40 ||
+        !Array.isArray(b.items) ||
+        b.items.length > 24
+      )
+        return reply(400);
+      if (db.prepare("SELECT count(*) n FROM devices").get().n >= 1000)
+        return reply(429);
+      const desk = token(),
+        changed = new Map();
+      for (const item of b.items) {
+        const room = this.rooms.get(item?.id);
+        if (room?.info && !room.desk && room.keys.clinic === item.key) {
+          const updated = { ...room, desk, keys: { ...room.keys } };
+          delete updated.keys.clinic;
+          changed.set(item.id, updated);
+        }
+      }
+      db.exec("BEGIN");
+      try {
+        for (const [id, r] of changed) this.save(id, r);
+        connect(desk, name, 1);
+        db.exec("COMMIT");
+        for (const [id, r] of changed) this.rooms.set(id, r);
+        return reply(200, { ok: true });
+      } catch (e) {
+        if (db.isTransaction) db.exec("ROLLBACK");
+        throw e;
+      }
+    }
+    if (b.action === "deskJoin") {
+      const ip = req.socket.remoteAddress,
+        now = this.now();
+      let a = this.attempts.get(ip);
+      if (!a || a.until <= now)
+        this.attempts.set(ip, (a = { count: 0, until: now + 60000 }));
+      if (++a.count > 8) return reply(429);
+      const code = String(b.code ?? "")
+        .replace(/[\s-]/g, "")
+        .toUpperCase();
+      const entry = db
+        .prepare(
+          "SELECT p.desk,d.name FROM pairing p JOIN devices d ON p.desk=d.desk WHERE p.hash=? AND p.expires>? AND d.owner=1 AND d.expires>?",
+        )
+        .get(digest(code), now, now);
+      if (!entry) return reply(403);
+      db.prepare("DELETE FROM pairing WHERE desk=?").run(entry.desk);
+      this.attempts.delete(ip);
+      connect(entry.desk, entry.name, 0);
+      return reply(200, { ok: true });
+    }
+    if (!device || device.desk !== b.deskId) return reply(403);
+    if (b.action === "deskLeave") {
+      db.prepare("DELETE FROM devices WHERE hash=?").run(device.hash);
+      if (device.owner) {
+        db.prepare("DELETE FROM pairing WHERE desk=?").run(device.desk);
+        db.prepare("DELETE FROM crm_keys WHERE desk=?").run(device.desk);
+      }
+      cookie("");
+      return reply(200, { ok: true });
+    }
+    if (!device.owner) return reply(403);
+    if (b.action === "deskPair") {
+      if (this.profile(device).count >= 6) return reply(409);
+      const code = randomBytes(6).toString("hex").toUpperCase();
+      db.prepare("INSERT OR REPLACE INTO pairing VALUES(?,?,?)").run(
+        digest(code),
+        device.desk,
+        this.now() + 300000,
+      );
+      return reply(200, { code });
+    }
+    if (b.action === "deskRevoke") {
+      db.prepare("DELETE FROM pairing WHERE desk=?").run(device.desk);
+      db.prepare("DELETE FROM devices WHERE desk=? AND owner=0").run(
+        device.desk,
+      );
+      return reply(200, { ok: true });
+    }
+    return reply(400);
+  }
+}
