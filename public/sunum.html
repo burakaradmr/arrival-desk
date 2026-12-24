@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Arrival Desk</title>
+    <meta name="theme-color" content="#10202c" />
+    <meta
+      name="description"
+      content="Yurt dışından gelen hastanın Antalya Havalimanı'nda karşılanması."
+    />
+    <meta property="og:title" content="Arrival Desk" />
+    <meta
+      property="og:description"
+      content="Yurt dışından gelen hastanın Antalya Havalimanı'nda karşılanması."
+    />
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/sunum.css" />
+    <script defer src="/sunum.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Kimin telefonuna bakmak istersiniz?</h1>
+        <p>
+          Yurt dışından gelen hastayı havalimanında karşılarken klinik, hasta ve
+          şoför Arrival Desk'i kendi telefonundan kullanır. Birine dokunun,
+          uygulama onun gördüğü gibi açılsın.
+        </p>
+      </header>
+      <nav aria-label="Telefonlar">
+        <a data-role="clinic" target="_blank" rel="opener">
+          <img src="/sunum-klinik.webp" width="440" height="860" alt="" />
+          <b>Klinik</b><span>Karşılamayı izler</span>
+        </a>
+        <a data-role="passenger" target="_blank" rel="opener">
+          <img src="/sunum-hasta.webp" width="440" height="860" alt="" />
+          <b>Hasta</b><span>Nerede olduğunu bildirir</span>
+        </a>
+        <a data-role="driver" target="_blank" rel="opener">
+          <img src="/sunum-sofor.webp" width="440" height="860" alt="" />
+          <b>Şoför</b><span>Ne zaman çıkacağını görür</span>
+        </a>
+      </nav>
+      <p id="tip">
+        Hastanın telefonunda “İndim” düğmesine basın, sonra kliniğin telefonunu
+        açın. Üçü de aynı yolculuğu görür.
+      </p>
+      <footer>
+        Bu sayfa tanıtım içindir, uygulamada yer almaz. Kişiler ve uçuşlar
+        örnektir.
+      </footer>
+    </main>
+  </body>
+</html>

@@ -686,32 +686,6 @@ function displayBoard(el, items, { rows, checked }) {
   show(Number(list.dataset.index || 0));
 }
 let boardRequest = 0;
-// Set by the shared demo link. Opens the examples once access is known.
-let autoDemo = false;
-// Three views of one example transfer, for someone seeing the product first.
-async function startTour(item) {
-  const { invites } = await api("read", item);
-  sessionStorage.setItem("tour", JSON.stringify({ ...item, invites }));
-  tourView();
-}
-function tourView() {
-  let tour;
-  try {
-    tour = JSON.parse(sessionStorage.getItem("tour"));
-  } catch {}
-  const box = $("#tour");
-  if (!box || !tour || !saved().some((i) => i.id === tour.id)) return;
-  const card = (role, key, image, title, text) =>
-    `<a href="/#${esc([tour.id, key, role].join("."))}${role === "clinic" ? "" : '.tr" target="_blank" rel="noreferrer'}">${icon(image)}<span><b>${title}</b><small>${text}</small></span>${icon("arrow-right")}</a>`;
-  box.innerHTML = `<div class="tour"><div class="eyebrow">Tanıtım sayfası</div>
-    <h1>Bu bir demodur</h1>
-    <p>Üç rolü deneyebilmeniz için hazırlandı. Gerçek kullanımda bu bölüm yoktur, herkes yalnız kendi ekranını görür. Hasta ve şoför ekranları yeni sekmede açılır.</p>
-    <div class="tourCards">
-    ${card("clinic", tour.key, "users", "Klinik sekreteri", "Uçuşu, aracı ve bekleme süresini izler")}
-    ${card("passenger", tour.invites.passenger, "person-standing", "Hasta", "İndiğini, bagajını aldığını bildirir")}
-    ${card("driver", tour.invites.driver, "car-front", "Şoför", "Kaydırarak görevi kabul eder, yola çıkar")}
-    </div><small>Demodaki kişiler, uçuşlar ve konumlar kurgusaldır.</small></div>`;
-}
 async function refreshBoard(force = false) {
   const el = $("#board");
   if (!el || (!force && el.dataset.loading)) return;
@@ -727,10 +701,7 @@ async function refreshBoard(force = false) {
         currentDesk = result.desk;
         deskProfile(result.desk);
         map.setView(pin, 17, { animate: false });
-        render();
-        if (autoDemo && !result.rows.length) $("#demoBoard").click();
-        autoDemo = false;
-        return;
+        return render();
       }
       deskProfile(result.desk);
       displayBoard(el, items, result);

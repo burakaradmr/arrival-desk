@@ -244,44 +244,41 @@ test("Guests try transfers in their own tab, with limits and without a desk", as
   assert.deepEqual(errors, []);
 });
 
-test("The shared demo link opens three live examples for a guest", async (t) => {
+test("The introduction page opens three roles of one transfer outside the app", async (t) => {
   const { url } = await fixture(t, undefined, { open: false, guests: true });
   const browser = await webkit.launch();
   t.after(() => browser.close());
   const errors = [];
-  const page = await browser.newPage(devices["iPhone 15"]);
-  page.setDefaultTimeout(9000);
-  page.on("pageerror", (e) => errors.push(e.message));
+  const context = await browser.newContext(devices["iPhone 17 Pro Max"]);
+  context.setDefaultTimeout(9000);
+  context.on("page", (p) => p.on("pageerror", (e) => errors.push(e.message)));
+  const page = await context.newPage();
   await page.goto(url + "/#demo");
-  await page.locator(".dispatchRow").nth(2).waitFor();
-  assert.equal(new URL(page.url()).hash, "");
-  assert.equal(await page.evaluate(() => scrollY), 0);
-  await page.screenshot({ path: "tmp/v12/guest.png" });
+  await page.waitForURL(url + "/sunum");
+  await page.goto(url + "/sunum?fbclid=x");
+  const open = async (role) => {
+    const link = page.locator(`[data-role=${role}][href]`);
+    const [tab] = await Promise.all([page.waitForEvent("popup"), link.tap()]);
+    return tab;
+  };
+  const patient = await open("passenger");
+  await patient.getByRole("button", { name: "İndim" }).tap();
+  const clinic = await open("clinic");
+  await clinic.getByText("Yolcu · İndim").first().waitFor();
+  await clinic.getByText("Transferler").first().tap();
+  await clinic.locator(".dispatchRow").nth(2).waitFor();
+  const driver = await open("driver");
+  await driver.waitForSelector(".swipe");
+  // A reload keeps the same transfer.
+  const href = () =>
+    page.locator("[data-role=driver][href]").getAttribute("href");
+  const before = await href();
   await page.reload();
-  await page.locator(".dispatchRow").nth(2).waitFor();
-  assert.equal(await page.locator(".dispatchRow").count(), 3);
-  // The three cards are three roles of the same transfer.
-  const cards = page.locator(".tourCards a");
-  const [clinic, passenger, driver] = await cards.evaluateAll((a) =>
-    a.map((x) => x.hash.slice(1).split(".")),
+  assert.equal(await href(), before);
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
   );
-  assert.deepEqual(
-    [clinic[2], passenger[2], driver[2]],
-    ["clinic", "passenger", "driver"],
-  );
-  assert.ok(clinic[0] === passenger[0] && clinic[0] === driver[0]);
-  const [tab] = await Promise.all([
-    page.waitForEvent("popup"),
-    cards.nth(1).tap(),
-  ]);
-  await tab.getByRole("button", { name: "İndim" }).tap();
-  await tab.close();
-  await cards.nth(0).tap();
-  await page.getByText("Yolcu · İndim").first().waitFor();
-  await page.getByText("Transferler").first().tap();
-  await cards.nth(2).waitFor();
-  await page.locator(".dispatchRow").first().tap();
-  await page.locator(".invite a").first().waitFor();
-  await page.screenshot({ path: "tmp/v12/guest-detail.png", fullPage: true });
   assert.deepEqual(errors, []);
 });

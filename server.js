@@ -20,6 +20,12 @@ const files = {
   "/ops.js": "public/ops.js",
   "/languages.js": "public/languages.js",
   "/": "public/index.html",
+  "/sunum": "public/sunum.html",
+  "/sunum.js": "public/sunum.js",
+  "/sunum.css": "public/sunum.css",
+  "/sunum-klinik.webp": "public/sunum-klinik.webp",
+  "/sunum-hasta.webp": "public/sunum-hasta.webp",
+  "/sunum-sofor.webp": "public/sunum-sofor.webp",
   "/app.js": "public/app.js",
   "/style.css": "public/style.css",
   "/airport.json": "public/airport.json",
@@ -232,8 +238,10 @@ export function create(
       res.end(JSON.stringify(data));
     }
     try {
-      if (req.method === "GET" && Object.hasOwn(files, req.url)) {
-        const f = files[req.url],
+      // Messaging apps may append their own query to a shared link.
+      const path = req.url.split("?")[0];
+      if (req.method === "GET" && Object.hasOwn(files, path)) {
+        const f = files[path],
           data = await readFile(new URL(f, import.meta.url));
         // Safari refetches uncached icons after every render, so they flicker.
         if (/\.(woff2|svg)$/.test(f))
