@@ -160,7 +160,8 @@ function crmView() {
     $("#keyState").textContent = data.expires
       ? "Geçerlilik sonu · " +
         stamp(data.expires) +
-        " TRT. Bu cihazda masa açıldıkça uzar."
+        " TRT." +
+        (currentDesk.account ? "" : " Bu cihazda masa açıldıkça uzar.")
       : "Aktif anahtar yok.";
     $("#crmApprove").checked = !!data.approve;
     button("revoke").hidden = !data.expires;

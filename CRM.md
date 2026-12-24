@@ -13,7 +13,7 @@ Klinik masasına transfer göndermek ve durumunu takip etmek için CSV veya REST
 
 ## API bağlantısı
 
-Ana cihazda **Masa adı → CRM bağlantısı → API bağlantısı** yolunu açın. Anahtar bir kez gösterilir. CRM sunucusunda gizli ayar olarak saklayın. Anahtar yenilendiğinde, iptal edildiğinde veya ana cihaz oturumunu kapattığında önceki anahtar geçersiz olur. Anahtar ana cihazın oturumuna bağlıdır. Ana cihazda masa haftada en az bir kez açılırsa ikisi de uzar, yedi gün hiç açılmazsa ikisi de biter.
+Ana cihazda **Masa adı → CRM bağlantısı → API bağlantısı** yolunu açın. Anahtar bir kez gösterilir. CRM sunucusunda gizli ayar olarak saklayın. Anahtar yenilendiğinde, iptal edildiğinde veya hesap kapatıldığında önceki anahtar geçersiz olur. Klinik hesabının anahtarı bir yıl geçerlidir, oturumu kapatmak onu etkilemez. Hesapsız masanın anahtarı ana cihazın oturumuna bağlıdır ve yedi gün hiç açılmazsa biter.
 
 **CRM'de onaylanan transferler doğrudan başlasın** seçeneği kapalı gelir ve anahtar oluşturulurken seçilir. Açıksa approved: true ile gelen transfer masada ayrıca onay beklemez. CRM kullanıcılarınızın onay yetkisine güveniyorsanız açın.
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { create } from "../server.js";
+import { create } from "./open.js";
 import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
 test("Onay, GPS, varış ve kapatma", async (ctx) => {

@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { Accounts, validPassword } from "./accounts.js";
 
 const week = 7 * 86400000;
 const token = () => randomBytes(32).toString("hex");
@@ -27,8 +28,9 @@ function connection(req) {
 
 // Single server process per database. Room documents never include live fixes.
 export class DeskStore {
-  constructor(file, now) {
+  constructor(file, now, open) {
     this.now = now;
+    this.open = open;
     if (file !== ":memory:")
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     const db = (this.db = new DatabaseSync(file));
@@ -51,6 +53,7 @@ export class DeskStore {
       );
     if (!columns("crm_links").includes("verified"))
       db.exec("ALTER TABLE crm_links ADD COLUMN verified INTEGER");
+    this.accounts = new Accounts(db, now);
     this.put = db.prepare("INSERT OR REPLACE INTO rooms VALUES(?,?,?)");
     this.drop = db.prepare("DELETE FROM rooms WHERE id=?");
     this.lookup = db.prepare(
@@ -95,6 +98,14 @@ export class DeskStore {
         )
         .run(room.expires + 86400000, id);
   }
+  // One clinic must not be able to use up the capacity of the others.
+  full(desk, count) {
+    if (this.rooms.size + count > 300) return true;
+    if (!desk) return false;
+    let own = count;
+    for (const room of this.rooms.values()) if (room.desk === desk) own++;
+    return own > 100;
+  }
   sweep() {
     for (const table of [
       "rooms",
@@ -110,6 +121,7 @@ export class DeskStore {
       if (until <= this.now()) this.pending.delete(hash);
     for (const [ip, a] of this.attempts)
       if (a.until <= this.now()) this.attempts.delete(ip);
+    this.accounts.sweep();
   }
   cookieHash(req) {
     const value = req.headers.cookie?.match(
@@ -129,15 +141,16 @@ export class DeskStore {
       `ad_device=${val}; Path=/; Max-Age=${val ? week / 1000 : 0}; HttpOnly; SameSite=Strict${connection(req).secure ? "; Secure" : ""}`,
     );
   }
-  // A desk used at least once a week stays signed in. Its CRM key lives as long
-  // as the owner device, so an abandoned desk cannot leave a working key behind.
+  // A desk used at least once a week stays signed in. Without an account its CRM
+  // key lives as long as the owner device, so an abandoned desk cannot leave a
+  // working key behind. Account keys have their own lifetime, see Crm.key.
   renew(device, req, res) {
     const expires = this.now() + week;
     if (device.expires > expires - 86400000) return;
     this.db
       .prepare("UPDATE devices SET expires=? WHERE hash=?")
       .run(expires, device.hash);
-    if (device.owner)
+    if (device.owner && !this.accounts.byDesk.get(device.desk))
       this.db
         .prepare("UPDATE crm_keys SET expires=? WHERE desk=?")
         .run(expires, device.desk);
@@ -149,11 +162,48 @@ export class DeskStore {
   }
   profile(device) {
     if (!device) return null;
-    const { desk, name, owner } = device;
+    const { desk, owner } = device;
+    const account = this.accounts.byDesk.get(desk);
+    const name = account?.name ?? device.name;
     const { count } = this.db
       .prepare("SELECT count(*) count FROM devices WHERE desk=? AND expires>?")
       .get(desk, this.now());
-    return { id: desk, name, owner: !!owner, count };
+    return { id: desk, name, owner: !!owner, count, account: !!account };
+  }
+  async login(b, req, res, reply) {
+    const { ip } = connection(req);
+    const account = await this.accounts.check(b.login, b.password, ip);
+    if (typeof account === "number") return reply(account);
+    const value = token(),
+      { desk, name } = account;
+    this.db
+      .prepare("DELETE FROM devices WHERE hash=?")
+      .run(this.cookieHash(req) ?? "");
+    this.db
+      .prepare("INSERT INTO devices VALUES(?,?,?,1,?)")
+      .run(digest(value), desk, name, this.now() + week);
+    // Browsers that never signed out would otherwise pile up.
+    this.db
+      .prepare(
+        "DELETE FROM devices WHERE desk=? AND hash NOT IN (SELECT hash FROM devices WHERE desk=? ORDER BY expires DESC, rowid DESC LIMIT 20)",
+      )
+      .run(desk, desk);
+    this.setCookie(req, res, value);
+    return reply(200, { ok: true });
+  }
+  async changePassword(b, device, req, reply) {
+    const account = device?.owner && this.accounts.byDesk.get(device.desk);
+    if (!account || device.desk !== b.deskId) return reply(403);
+    if (!validPassword(b.next?.trim?.())) return reply(422);
+    const { ip } = connection(req);
+    const checked = await this.accounts.check(account.login, b.password, ip);
+    if (typeof checked === "number") return reply(checked);
+    await this.accounts.setPassword(account.login, b.next);
+    this.db
+      .prepare("DELETE FROM devices WHERE desk=? AND hash<>?")
+      .run(device.desk, device.hash);
+    this.db.prepare("DELETE FROM pairing WHERE desk=?").run(device.desk);
+    return reply(200, { ok: true });
   }
   handle(b, req, res, reply) {
     const device = this.device(req),
@@ -180,6 +230,7 @@ export class DeskStore {
         .prepare("INSERT INTO devices VALUES(?,?,?,?,?)")
         .run(hash, desk, name, owner, this.now() + week);
     if (b.action === "deskCreate") {
+      if (!this.open) return reply(403);
       const name = typeof b.name === "string" ? b.name.trim() : "";
       if (
         !name ||
@@ -238,7 +289,8 @@ export class DeskStore {
       db.prepare("DELETE FROM devices WHERE hash=?").run(device.hash);
       if (device.owner) {
         db.prepare("DELETE FROM pairing WHERE desk=?").run(device.desk);
-        db.prepare("DELETE FROM crm_keys WHERE desk=?").run(device.desk);
+        if (!this.accounts.byDesk.get(device.desk))
+          db.prepare("DELETE FROM crm_keys WHERE desk=?").run(device.desk);
       }
       cookie("");
       return reply(200, { ok: true });
@@ -256,8 +308,9 @@ export class DeskStore {
     }
     if (b.action === "deskRevoke") {
       db.prepare("DELETE FROM pairing WHERE desk=?").run(device.desk);
-      db.prepare("DELETE FROM devices WHERE desk=? AND owner=0").run(
+      db.prepare("DELETE FROM devices WHERE desk=? AND hash<>?").run(
         device.desk,
+        device.hash,
       );
       return reply(200, { ok: true });
     }

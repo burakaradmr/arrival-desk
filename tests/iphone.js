@@ -1,23 +1,32 @@
 // Runs one transfer with two iPhone sized Safari engine (WebKit) sessions.
-// Against a running server: node tests/iphone.js https://address
+// Against a running server, with a clinic account:
+//   DESK_LOGIN=... DESK_PASSWORD=... node tests/iphone.js https://address
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { webkit, devices } from "playwright-core";
 
 const pin = { lat: 36.90021, lng: 30.80166 };
-export async function iphoneTransfer(url, shots) {
+export async function iphoneTransfer(url, shots, account) {
   await mkdir(shots, { recursive: true });
+  let cookie = "";
   const call = async (action, fields) => {
     const r = await fetch(url + "/api", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", cookie },
       body: JSON.stringify({ ...fields, action }),
     });
     assert.ok(r.ok, action + " " + r.status);
+    cookie = r.headers.get("set-cookie")?.split(";")[0] ?? cookie;
     return r.json();
   };
+  let deskId;
+  if (account) {
+    await call("login", account);
+    deskId = (await call("dispatch", { items: [] })).desk.id;
+  }
   const room = await call("create", {
+    deskId,
     terminal: "T2",
     pin,
     driver: "Test",
@@ -129,9 +138,13 @@ export async function iphoneTransfer(url, shots) {
   } finally {
     await browser.close();
     if (!done) await call("finish", room);
+    if (account) await call("deskLeave", { deskId });
   }
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await iphoneTransfer(new URL(process.argv[2]).origin, "tmp/v10/live");
+  await iphoneTransfer(new URL(process.argv[2]).origin, "tmp/live", {
+    login: process.env.DESK_LOGIN,
+    password: process.env.DESK_PASSWORD,
+  });
   console.log("iPhone boyutunda WebKit ile transfer tamamlandı.");
 }

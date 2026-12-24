@@ -134,9 +134,13 @@ export class Crm {
     }
     if (action === "crmIssue") {
       const key = "ad_" + randomBytes(32).toString("hex");
-      const { expires } = this.db
-        .prepare("SELECT expires FROM devices WHERE hash=?")
-        .get(device.hash);
+      // An account can always sign in again to revoke its key. A desk without one
+      // cannot, so its key ends with the owner device.
+      const expires = this.store.accounts.byDesk.get(desk)
+        ? this.now() + 365 * day
+        : this.db
+            .prepare("SELECT expires FROM devices WHERE hash=?")
+            .get(device.hash).expires;
       this.db
         .prepare(
           "INSERT OR REPLACE INTO crm_keys(desk,hash,expires,approve) VALUES(?,?,?,?)",
@@ -344,7 +348,7 @@ export class Crm {
         demo: false,
       };
     }
-    if (this.store.rooms.size + count > 300)
+    if (count && this.store.full(desk, count))
       return reply(429, { error: "capacity" });
     const stats = { created: count, skipped: rows.length - count };
     if (preview) return reply(200, stats);

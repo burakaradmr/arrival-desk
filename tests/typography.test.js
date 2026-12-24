@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
-import { create } from "../server.js";
+import { create } from "./open.js";
 
 test("Clinic, driver and Cyrillic passenger text use the same local font", async (ctx) => {
   const server = create(Date.now, async () => ({ rows: [] })).listen(

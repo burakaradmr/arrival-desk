@@ -94,8 +94,14 @@ function syncFlight(r, data) {
   }
   return before !== JSON.stringify(r.info);
 }
-export function create(now = Date.now, source = board, file = ":memory:") {
-  const store = new DeskStore(file, now),
+// open lets anyone plan transfers without an account. Only for local use.
+export function create(
+  now = Date.now,
+  source = board,
+  file = ":memory:",
+  { open = false } = {},
+) {
+  const store = new DeskStore(file, now, open),
     rooms = store.rooms;
   const codes = pickupCodes(now);
   const crm = new Crm(store, source, addRoom);
@@ -207,6 +213,11 @@ export function create(now = Date.now, source = board, file = ":memory:") {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    res.setHeader(
+      "Permissions-Policy",
+      "geolocation=(self), camera=(), microphone=(), payment=()",
+    );
     res.setHeader(
       "Content-Security-Policy",
       "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
@@ -285,11 +296,22 @@ export function create(now = Date.now, source = board, file = ":memory:") {
         );
       if (!["crmPreview", "crmImport"].includes(b.action) && raw.length > 4096)
         return reply(413);
-      if (b.action === "flights") return reply(200, await source());
+      if (b.action === "login") return await store.login(b, req, res, reply);
       if (b.action?.startsWith("desk")) return store.handle(b, req, res, reply);
       const device = store.device(req),
         desk = device?.desk;
       if (device) store.renew(device, req, res);
+      if (b.action === "password")
+        return await store.changePassword(b, device, req, reply);
+      // Invited passengers and drivers have no account. Their actions below are
+      // checked against the key in the invitation.
+      if (
+        !open &&
+        !device &&
+        ["flights", "create", "dispatchDemo", "dispatch"].includes(b.action)
+      )
+        return reply(401);
+      if (b.action === "flights") return reply(200, await source());
       const authorized = () => !!desk && store.device(req)?.desk === desk;
       if (b.action?.startsWith("crm")) {
         if (!device || b.deskId !== desk) return reply(403);
@@ -308,7 +330,7 @@ export function create(now = Date.now, source = board, file = ":memory:") {
       )
         return reply(409);
       if (b.action === "dispatchDemo") {
-        if (rooms.size > 297) return reply(429);
+        if (store.full(desk, 3)) return reply(429);
         return reply(201, { items: dispatchDemo(desk) });
       }
       if (b.action === "dispatch") {
@@ -396,7 +418,7 @@ export function create(now = Date.now, source = board, file = ":memory:") {
           checked = data.checked;
         }
         if (desk && !authorized()) return reply(403);
-        if (rooms.size >= 300) return reply(429);
+        if (store.full(desk, 1)) return reply(429);
         if (!validPin(b.pin, b.terminal) || !clean(b.plate) || !clean(b.driver))
           return reply(400);
         return reply(
@@ -708,5 +730,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     Date.now,
     board,
     process.env.DESK_DB || ".state/" + filename + ".sqlite",
+    { open: process.env.OPEN_ACCESS === "1" },
   ).listen(Number(process.env.PORT || 8037), process.env.HOST || "127.0.0.1");
 }

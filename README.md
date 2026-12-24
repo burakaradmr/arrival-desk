@@ -1,6 +1,26 @@
-# Arrival Desk v1.1 adayı · Antalya Havalimanı
+# Arrival Desk v1.2 adayı · Antalya Havalimanı
 
 Klinik, yolcu ve şoför için örnek VIP karşılama uygulaması. Node 24 ile `npm ci`, ardından `npm start` çalıştırılır. Yerel adres http://127.0.0.1:8037. PORT ve HOST değiştirilebilir. Tarayıcı testleri için `npx playwright-core install chromium webkit` ardından `npm test` çalıştırılır.
+
+## v1.2 · Klinik hesapları
+
+Transfer planlamak ve izlemek için klinik hesabıyla giriş yapılır. Her hesabın kendi masası vardır ve başka kliniğin transferlerini göremez. Yolcu ve şoförler giriş yapmaz, davet bağlantısını açar.
+
+Açık kayıt yoktur. Hesapları sunucuyu yöneten kişi ekler. Sunucu çalışırken kullanılabilir:
+
+```bash
+export DESK_DB=.state/arrival-desk.sqlite
+node accounts.js add klinik "Örnek Klinik" .state/klinik-sifre.txt
+node accounts.js reset klinik .state/yeni-sifre.txt
+node accounts.js disable klinik
+node accounts.js list
+```
+
+Dosya adı verilirse şifre ekrana yazılmaz, yalnız sahibinin okuyabildiği dosyaya konur. Klinik şifresini **masa adı → Şifre değiştir** yolundan değiştirir. Değişiklik diğer cihazları çıkarır. reset ve disable bütün cihazları çıkarır, disable CRM anahtarını da kapatır.
+
+Şifreler scrypt özetiyle saklanır. Aynı ağdan 15 dakikada on, aynı hesaba elli hatalı denemeden sonra giriş durur. Bir klinik aynı anda en fazla 100 açık transfer tutabilir.
+
+`OPEN_ACCESS=1` hesapsız kullanımı açar. Yalnız yerel geliştirme içindir, internete açık sunucuda kullanma. Aşağıdaki sürüm notlarında geçen **Yeni masa** seçeneği de yalnız bu modda görünür.
 
 ## v1.1 · CRM içinden canlı takip
 
@@ -21,7 +41,7 @@ Sürüm, gerçek telefon denemesi tamamlanana kadar aday olarak kalır. Tarayıc
 5. Şoför parmakla kaydırarak görevi kabul etsin, yola çıksın ve noktaya vardığını bildirsin. Sayfa kaydırma ile düğme kaydırma karışmamalı.
 6. Şoför kodu girsin. Klavye açıkken doğrulama düğmesi görünmeli. Teyitten sonra telefonlardaki konum simgesi sönmeli.
 
-`node tests/iphone.js https://adres` aynı akışı çalışan sunucuda iPhone boyutunda iki WebKit oturumuyla dener ve kendi transferini kapatır. Kaydırmayı fareyle yapar, bu nedenle parmak denemesinin yerini tutmaz. WebKit için `npx playwright-core install webkit` gerekir.
+`DESK_LOGIN=... DESK_PASSWORD=... node tests/iphone.js https://adres` aynı akışı çalışan sunucuda iPhone boyutunda iki WebKit oturumuyla dener ve kendi transferini kapatır. Kaydırmayı fareyle yapar, bu nedenle parmak denemesinin yerini tutmaz. WebKit için `npx playwright-core install webkit` gerekir.
 
 ### HTTPS
 
@@ -64,6 +84,7 @@ Klinik onayından sonra şoför beyaz oku sağa kaydırarak görevi kabul eder. 
 
 - Masanın adına basıp **Cihaz bağla** seç. Diğer cihazda aynı sunucuda **Klinik masası → Kodla katıl** bölümüne 12 karakterli kodu yaz. Yalnızca son kod geçerlidir. Kod tek kullanımlıktır ve beş dakika içinde sona erer.
 - Bir masaya ana cihaz dahil altı tarayıcı bağlanabilir. Hepsi masadaki transferleri yönetir. Yeni kod üretme ve diğer cihazların tümünü ayırma yetkisi ana cihazdadır. Ayrılan cihazda açık sayfa sonraki kontrolde kapanır. Ayrı paylaşılmış yolcu ve şoför bağlantıları geçerli kalır.
+- Klinik hesabıyla girilen masa oturumlar bitse de kalır, yeniden giriş yapmak yeterlidir. Aşağıdaki kısıtlar hesapsız masalar içindir.
 - Oturum tarayıcı çerezine bağlıdır. Masa haftada en az bir kez açılırsa uzar, yedi gün açılmazsa sona erer. Masa adı giriş bilgisi değildir. Ana cihazdan çıkarsan veya çerezi kaybedersen yönetici yetkisi geri alınamaz. Diğer cihazların erişimi ayrıca kaldırılmadıysa kendi sürelerinin sonuna kadar devam eder. Son cihazın erişimi biterse masayı geri yükleme seçeneği yoktur.
 - Masa kayıtları Node 24 ile gelen SQLite üzerinde tutulur. Her sunucu işlemi ayrı veritabanı kullanır. Varsayılan konum `.state/<host>-<port>.sqlite`, özel yol için `DESK_DB` kullanılır. Aynı dosyayı birden fazla sunucuya bağlama. Vekil sunucu ayarı için [HTTPS](#https) bölümüne bak.
 - Açık işlerin planı, buluşma noktası, role özel davet anahtarları, form bilgileri ve durum bildirimleri diskte tutulur. Canlı GPS ölçümleri bellekte kalır. Demo konumları kurmacadır. Kapanan işler veritabanından silinir. Süresi biten kayıtlar sunucu açıkken veya bir sonraki açılışta temizlenir. Veritabanı uygulama düzeyinde şifrelenmiyor. Gerçek hasta bilgileri girmeyin.
@@ -91,7 +112,7 @@ Demo konumları kurmacadır. Örnek nokta resmî VIP durağı değildir. Gerçek
 
 ## Sınırlar
 
-Pilot gerçek hasta verileri için hazırlanmadı. Yolcu ve şoför davetleri ile masaya alınmamış klinik bağlantıları taşıyana rol yetkisi verir. Klinik adresini paylaşma. Herhangi bir ziyaretçi yeni transfer oluşturabilir. Kurum doğrulaması yok. Konum için HTTPS veya localhost, açık sayfa ve kullanıcının izni gerekir. Ekranlar yaklaşık 2,2 saniyede yenilenir. Yalnız son konum bellekte tutulur, 60 saniye güncellenmezse görünmez. Transfer kapandığında bilgiler silinir. Transferin süresi oluşturma veya takip edilen iniş saatinden hangisi daha geçse ondan dört saat sonra biter. Masa olmadan açılan transferler ayrıca sunucu yeniden başlayınca kaybolur.
+Pilot gerçek hasta verileri için hazırlanmadı. Yolcu ve şoför davetleri ile masaya alınmamış klinik bağlantıları taşıyana rol yetkisi verir. Klinik adresini paylaşma. Yeni transferi yalnız giriş yapmış klinik oluşturabilir. Hesabı açan kişi kliniği kendisi doğrulamalıdır. Konum için HTTPS veya localhost, açık sayfa ve kullanıcının izni gerekir. Ekranlar yaklaşık 2,2 saniyede yenilenir. Yalnız son konum bellekte tutulur, 60 saniye güncellenmezse görünmez. Transfer kapandığında bilgiler silinir. Transferin süresi oluşturma veya takip edilen iniş saatinden hangisi daha geçse ondan dört saat sonra biter. Masa olmadan açılan transferler ayrıca sunucu yeniden başlayınca kaybolur.
 
 Harita © [OpenStreetMap katkıcıları](https://www.openstreetmap.org/copyright), ODbL 1.0. [Bölgesel veri](https://api.openstreetmap.org/api/0.6/map.json?bbox=30.790,36.891,30.819,36.922) ile `python3 airport.py < ayt.json` çalıştırılarak sadeleştirilmiş yerel geometri üretildi.
 

@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { fixture } from "./fixture.js";
-import { create } from "../server.js";
+import { create } from "./open.js";
 import { swipe } from "./swipe.js";
 
 const pin = { lat: 36.90021, lng: 30.80166 };

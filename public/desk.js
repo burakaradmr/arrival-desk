@@ -26,13 +26,75 @@ function deskProfile(next) {
   if (dialog.open && next && $("#deviceCount"))
     $("#deviceCount").textContent = next.count + " cihaz";
 }
+function loginView() {
+  panel.innerHTML = `<form id="loginForm">
+    <div class="eyebrow">Antalya Havalimanı · AYT</div>
+    <h1>Klinik girişi</h1>
+    <p>Gelen yolcuyu, şoförü ve uçuşu tek ekrandan takip etmek için kliniğinin hesabıyla giriş yap.</p>
+    <label>Kullanıcı adı<input name="login" required maxlength="40" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+    <label>Şifre<input name="password" type="password" required maxlength="200" autocomplete="current-password"></label>
+    <div id="loginError" role="alert"></div>
+    <button class="primary" type="submit">Giriş yap ${icon("arrow-right")}</button>
+    <button class="secondary" type="button">Eşleştirme koduyla bağlan</button>
+    <footer>Yolcu ve şoförler giriş yapmaz. Klinikten gelen bağlantıyı açmaları yeterlidir.</footer>
+  </form>`;
+  // Both terminals. On a wide screen the form covers the left of the map.
+  map.setView([36.9065, innerWidth > 850 ? 30.789 : 30.802], 15, {
+    animate: false,
+  });
+  const form = $("#loginForm"),
+    error = $("#loginError"),
+    submit = form.querySelector("[type=submit]");
+  form.querySelector("[type=button]").onclick = () => {
+    deskView("join");
+    dialog.showModal();
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    error.textContent = "";
+    notice.textContent = "";
+    try {
+      await api("login", Object.fromEntries(new FormData(form)));
+      access = null;
+      render();
+      // A browser that drops the cookie comes straight back to this page.
+      setTimeout(() => {
+        if (access === "login" && !notice.textContent)
+          notice.textContent =
+            "Oturum açılamadı. Tarayıcıda çerezlere izin verip yeniden dene.";
+      }, 1500);
+    } catch (e) {
+      error.textContent =
+        e.status === 403
+          ? "Kullanıcı adı veya şifre hatalı."
+          : e.status === 429
+            ? "Çok fazla deneme yapıldı. 15 dakika sonra tekrar dene."
+            : "Bağlantı kurulamadı. Tekrar dene.";
+      submit.disabled = false;
+      form.elements.password.select();
+    }
+  };
+}
+function passwordView() {
+  dialog.innerHTML = `<form id="deskForm"><div class="deskHeading"><button type="button" data-mode="home">${icon("arrow-right")} Masaya dön</button><button type="button" data-mode="close" aria-label="Kapat">${icon("x")}</button></div>
+    <h2 id="deskTitle">Şifre değiştir</h2>
+    <input name="username" autocomplete="username" value="${esc(currentDesk.name)}" hidden>
+    <label>Mevcut şifre<input name="password" type="password" required maxlength="200" autocomplete="current-password"></label>
+    <label>Yeni şifre <small>En az 10 karakter</small><input name="next" type="password" required minlength="10" maxlength="200" autocomplete="new-password"></label>
+    <p>Bu tarayıcı açık kalır. Diğer cihazlar yeni şifreyle tekrar giriş yapar.</p>
+    <button class="primary" data-desk="password">Şifreyi değiştir</button>
+    <div id="deskError" role="alert"></div></form>`;
+}
 function deskView(mode) {
   clearTimeout(codeTimer);
   const d = currentDesk;
   let content;
   if (d) {
-    content = `<div class="deviceInfo">${icon("users")}<div><b id="deviceCount">${d.count} cihaz</b><small>${d.owner ? "Ana cihaz" : "Bağlı cihaz"} · Bu tarayıcı</small></div></div>
-   <p>Bu masadaki açık transferleri tüm bağlı cihazlar görebilir ve yönetebilir. Bu cihazın oturumu 7 gün geçerlidir.</p>
+    content = `<div class="deviceInfo">${icon("users")}<div><b id="deviceCount">${d.count} cihaz</b><small>${d.account && d.owner ? "Klinik hesabı" : d.owner ? "Ana cihaz" : "Bağlı cihaz"} · Bu tarayıcı</small></div></div>
+   <p>Bu masadaki açık transferleri tüm bağlı cihazlar görebilir ve yönetebilir. Oturum haftada en az bir kez açıldıkça uzar.</p>
    ${
      d.owner
        ? `<button type="button" class="primary" data-desk="deskPair">Cihaz bağla ${icon("plus")}</button>
@@ -41,10 +103,11 @@ function deskView(mode) {
        : ""
    }
    <button type="button" class="secondary" data-mode="crm">CRM bağlantısı ${icon("arrow-right")}</button>
-   <button type="button" class="end" data-desk="deskLeave">Bu cihazdan çık</button>`;
+   ${d.account && d.owner ? '<button type="button" class="secondary" data-mode="password">Şifre değiştir</button>' : ""}
+   <button type="button" class="end" data-desk="deskLeave">${d.account && d.owner ? "Çıkış yap" : "Bu cihazdan çık"}</button>`;
   } else {
     const joining = mode === "join";
-    content = `<div class="deskModes"><button type="button" data-mode="create" aria-pressed="${!joining}">Yeni masa</button><button type="button" data-mode="join" aria-pressed="${joining}">Kodla katıl</button></div>
+    content = `<div class="deskModes" ${access === "login" ? "hidden" : ""}><button type="button" data-mode="create" aria-pressed="${!joining}">Yeni masa</button><button type="button" data-mode="join" aria-pressed="${joining}">Kodla katıl</button></div>
    ${
      joining
        ? `<p>Ana cihazda klinik masasını açıp <b>Cihaz bağla</b> düğmesine bas. Oluşan 12 karakterli kodu aşağıya gir.</p>
@@ -55,7 +118,7 @@ function deskView(mode) {
      ${saved().length ? `<p class="carry">Bu sekmedeki açık transferler masaya taşınacak. Eski klinik bağlantıları kapanacak. Şoför ve yolcu davetleri geçerli kalacak.</p>` : ""}
      <button class="primary" data-desk="deskCreate">${saved().length ? "Masayı oluştur ve taşı" : "Masa oluştur"}</button>`
    }
-     <footer>Oturum 7 gün açık kalır. Yalnızca güvendiğin cihazları kullan.</footer>`;
+     <footer>Yalnızca güvendiğin cihazları kullan.</footer>`;
   }
   dialog.innerHTML = `<form id="deskForm"><div class="deskHeading"><div class="eyebrow">Arrival Desk</div><button type="button" data-mode="close" aria-label="Kapat">${icon("x")}</button></div>
  <h2 id="deskTitle">${d ? esc(d.name) : "Klinik masası"}</h2>${content}<div id="deskError" role="alert"></div></form>`;
@@ -73,6 +136,7 @@ dialog.onclick = (event) => {
   if (!button || busy) return;
   if (button.dataset.mode === "close") return dialog.close();
   if (button.dataset.mode === "crm") return crmView();
+  if (button.dataset.mode === "password") return passwordView();
   if (button.dataset.mode) return deskView(button.dataset.mode);
   if (button.type === "button") deskAction(button.dataset.desk);
 };
@@ -89,9 +153,11 @@ async function deskAction(action) {
   if (
     action === "deskLeave" &&
     !confirm(
-      currentDesk.owner
-        ? "Bu cihazdan çıkarsan ana cihaz yetkisini geri alamazsın. Diğer cihazlar oturumları bitene kadar bağlı kalır. Çıkılsın mı?"
-        : "Bu cihazdan çıkılsın mı? Tekrar bağlanmak için yeni kod gerekir.",
+      currentDesk.account && currentDesk.owner
+        ? "Bu tarayıcıdan çıkış yapılsın mı? Açık transferler korunur."
+        : currentDesk.owner
+          ? "Bu cihazdan çıkarsan ana cihaz yetkisini geri alamazsın. Diğer cihazlar oturumları bitene kadar bağlı kalır. Çıkılsın mı?"
+          : "Bu cihazdan çıkılsın mı? Tekrar bağlanmak için yeni kod gerekir.",
     )
   )
     return;
@@ -112,6 +178,7 @@ async function deskAction(action) {
     button.disabled = true;
   try {
     if (["deskCreate", "deskJoin"].includes(action)) await api("deskPrepare");
+    delete data.username;
     const result = await api(action, data);
     if (action === "deskCreate")
       try {
@@ -129,6 +196,14 @@ async function deskAction(action) {
     }
     if (!form.isConnected) return;
     dialog.close();
+    if (action === "password") {
+      notice.textContent = "Şifre değiştirildi.";
+      return;
+    }
+    if (access === "login") {
+      access = null;
+      return render();
+    }
     await refreshBoard(true);
     if (["deskCreate", "deskJoin"].includes(action) && !currentDesk)
       notice.textContent =
@@ -138,12 +213,18 @@ async function deskAction(action) {
       e.status === 412
         ? "Çerezlere izin verip yeniden dene. Transferler ve kod korunuyor."
         : e.status === 429
-          ? "Çok fazla deneme. Bir dakika sonra tekrar dene."
-          : action === "deskJoin" && e.status === 403
-            ? "Kod geçersiz, kullanılmış veya süresi dolmuş."
-            : action === "deskPair" && e.status === 409
-              ? "Altı cihaz bağlı. Yeni cihaz için önce bağlantıları kaldır."
-              : e.message;
+          ? action === "password"
+            ? "Çok fazla deneme yapıldı. 15 dakika sonra tekrar dene."
+            : "Çok fazla deneme. Bir dakika sonra tekrar dene."
+          : action === "password" && [403, 422].includes(e.status)
+            ? e.status === 403
+              ? "Mevcut şifre hatalı."
+              : "Yeni şifre en az 10 karakter olmalı."
+            : action === "deskJoin" && e.status === 403
+              ? "Kod geçersiz, kullanılmış veya süresi dolmuş."
+              : action === "deskPair" && e.status === 409
+                ? "Altı cihaz bağlı. Yeni cihaz için önce bağlantıları kaldır."
+                : e.message;
   } finally {
     busy = false;
     for (const button of dialog.querySelectorAll("button"))

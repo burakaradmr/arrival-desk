@@ -1779,3 +1779,69 @@ body[data-view="driver"] .dispatch h2 {
 .pickupSummary > div {
   flex-wrap: wrap;
 }
+body[data-view="login"] main {
+  grid-template: auto auto / 1fr;
+}
+body[data-view="login"] section {
+  grid-area: 1/1;
+  height: clamp(600px, calc(100svh - 170px), 760px);
+}
+body[data-view="login"] .badge,
+body[data-view="login"] #deskButton {
+  display: none;
+}
+#loginForm {
+  display: block;
+  grid-area: 1/1;
+  z-index: 1;
+  align-self: center;
+  width: min(430px, 100%);
+  margin-left: clamp(24px, 5vw, 80px);
+  padding: 34px 36px 30px;
+  border-radius: 20px;
+  background: white;
+  box-shadow: 0 24px 80px #12223226;
+}
+#loginForm h1 {
+  margin: 6px 0 10px;
+}
+#loginForm p {
+  margin: 0 0 22px;
+  color: #555c66;
+  text-wrap: pretty;
+}
+#loginForm label {
+  display: block;
+  margin: 0 0 14px;
+}
+#loginForm :is(.primary, .secondary) {
+  width: 100%;
+  margin: 8px 0 0;
+}
+#loginForm footer {
+  margin-top: 18px;
+}
+#loginError:not(:empty) {
+  color: #952c15;
+  margin-bottom: 12px;
+}
+@media (max-width: 850px) {
+  body[data-view="login"] section {
+    height: 22svh;
+    min-height: 150px;
+  }
+  body[data-view="login"] aside {
+    padding: 0;
+  }
+  #loginForm {
+    width: auto;
+    max-width: 460px;
+    margin: 0 auto;
+    padding: 24px 20px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+.deskModes[hidden] {
+  display: none;
+}

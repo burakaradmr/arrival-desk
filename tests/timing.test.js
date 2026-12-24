@@ -2,7 +2,7 @@ import { swipe } from "./swipe.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { timing } from "../timing.js";
-import { create } from "../server.js";
+import { create } from "./open.js";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { mkdir } from "node:fs/promises";

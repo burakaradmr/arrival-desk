@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { create } from "../server.js";
+import { create } from "./open.js";
 import { once } from "node:events";
 import { parseBoard, schedule } from "../flights.js";
 const flight = parseBoard(

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
-import { create } from "../server.js";
+import { create } from "./open.js";
 const minute = 60000;
 async function setup(ctx) {
   let now = Date.parse("2026-12-24T11:00:00Z");

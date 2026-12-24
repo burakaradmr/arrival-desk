@@ -695,6 +695,13 @@ async function refreshBoard(force = false) {
   try {
     const result = await api("dispatch", { items });
     if (el.isConnected && seq === boardRequest) {
+      if (access !== "granted") {
+        access = "granted";
+        currentDesk = result.desk;
+        deskProfile(result.desk);
+        map.setView(pin, 17, { animate: false });
+        return render();
+      }
       deskProfile(result.desk);
       displayBoard(el, items, result);
       if (
@@ -705,7 +712,18 @@ async function refreshBoard(force = false) {
       )
         sessionStorage.removeItem("transfers");
     }
-  } catch {
+  } catch (e) {
+    if (e.status === 401 && el.isConnected && seq === boardRequest) {
+      const expired = access === "granted" && !busy;
+      access = "login";
+      deskProfile(null);
+      if (dialog.open) dialog.close();
+      render();
+      notice.textContent = expired
+        ? "Oturum sona erdi. Devam etmek için yeniden giriş yap."
+        : "";
+      return;
+    }
     if (el.isConnected && seq === boardRequest)
       el.innerHTML =
         '<p role="status">Takip paneli güncellenemedi. Yeniden bağlanılıyor…</p>';

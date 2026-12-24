@@ -134,14 +134,18 @@ function draw() {
   markers.forEach((m) => m.remove());
   markers = [];
   const active = state?.status === "active";
-  $("#terminal").textContent = session ? state?.info?.terminal || "" : terminal;
+  $("#terminal").textContent = session
+    ? state?.info?.terminal || ""
+    : access === "granted"
+      ? terminal
+      : "";
   const f = state?.info?.flight;
   const target = state
     ? f &&
       (f.terminal !== state.info.terminal || /cancel|divert/i.test(f.status))
       ? null
       : state.info?.pin
-    : pin;
+    : !session && access === "granted" && pin;
   if (!target) {
     $("#hint").textContent = "";
     return;
@@ -200,7 +204,7 @@ function draw() {
             ));
 }
 map.on("click", (e) => {
-  if (session) return;
+  if (session || access !== "granted") return;
   if (
     e.latlng.lat < 36.891 ||
     e.latlng.lat > 36.922 ||
@@ -393,17 +397,30 @@ function vehicleCard(info) {
     "</b></div>"
   );
 }
+// Whether this browser may plan transfers. Null until the server has answered.
+// Invited passengers and drivers never need it.
+let access = null;
 function render() {
   finishSwipe();
   document.documentElement.lang = language;
   $("#role").textContent = roleName(state?.role);
   $("#role").hidden = !session;
-  deskButton.hidden = !!session;
-  document.body.dataset.view = !session ? "plan" : state?.role || "loading";
+  deskButton.hidden = !!session || access !== "granted";
+  document.body.dataset.view = !session
+    ? access === "granted"
+      ? "plan"
+      : "login"
+    : state?.role || "loading";
   selector.hidden = !session || !state || state.role === "clinic";
   selector.value = language;
   selector.setAttribute("aria-label", t("Dil", "Language"));
   draw();
+  if (!session && access === "login") return loginView();
+  if (!session && !access) {
+    panel.innerHTML = '<div class="activity"><div id="board"></div></div>';
+    refreshBoard();
+    return;
+  }
   if (!session) {
     panel.innerHTML =
       '<form><div class="options"><div id="board"></div>' +
