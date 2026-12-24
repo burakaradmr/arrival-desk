@@ -703,14 +703,14 @@ function tourView() {
   if (!box || !tour || !saved().some((i) => i.id === tour.id)) return;
   const card = (role, key, image, title, text) =>
     `<a href="/#${esc([tour.id, key, role].join("."))}${role === "clinic" ? "" : '.tr" target="_blank" rel="noreferrer'}">${icon(image)}<span><b>${title}</b><small>${text}</small></span>${icon("arrow-right")}</a>`;
-  box.innerHTML = `<div class="tour"><div class="eyebrow">Canlı demo</div>
-    <h1>Bir transfer, üç ekran</h1>
-    <p>Hasta ve şoför ekranları yeni sekmede açılır. Birinde yaptığın adım birkaç saniye içinde diğerlerinde görünür.</p>
+  box.innerHTML = `<div class="tour"><div class="eyebrow">Tanıtım sayfası</div>
+    <h1>Bu bir demodur</h1>
+    <p>Üç rolü deneyebilmeniz için hazırlandı. Gerçek kullanımda bu bölüm yoktur, herkes yalnız kendi ekranını görür. Hasta ve şoför ekranları yeni sekmede açılır.</p>
     <div class="tourCards">
     ${card("clinic", tour.key, "users", "Klinik sekreteri", "Uçuşu, aracı ve bekleme süresini izler")}
     ${card("passenger", tour.invites.passenger, "person-standing", "Hasta", "İndiğini, bagajını aldığını bildirir")}
     ${card("driver", tour.invites.driver, "car-front", "Şoför", "Kaydırarak görevi kabul eder, yola çıkar")}
-    </div><small>Kişiler, uçuş ve konumlar kurgusaldır.</small></div>`;
+    </div><small>Demodaki kişiler, uçuşlar ve konumlar kurgusaldır.</small></div>`;
 }
 async function refreshBoard(force = false) {
   const el = $("#board");
