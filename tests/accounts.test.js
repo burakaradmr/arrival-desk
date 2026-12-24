@@ -300,6 +300,9 @@ test("The introduction page opens three roles of one transfer outside the app", 
   const before = await href();
   await page.reload();
   assert.equal(await href(), before);
+  await page.tap("#again");
+  await page.getByText("yeni karşılama onay bekliyor").waitFor();
+  assert.notEqual(await href(), before);
   assert.ok(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

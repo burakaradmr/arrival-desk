@@ -55,5 +55,16 @@ async function refresh() {
   }
   working = false;
 }
+document.querySelector("#again").onclick = async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  sessionStorage.removeItem("sunum");
+  await refresh();
+  button.textContent = "Hazır, yeni karşılama onay bekliyor";
+  setTimeout(() => {
+    button.textContent = "Baştan başla";
+    button.disabled = false;
+  }, 2500);
+};
 document.addEventListener("visibilitychange", refresh);
 refresh();
