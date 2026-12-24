@@ -2,24 +2,41 @@
 
 ![Arrival Desk: klinik, hasta ve şoförün telefon ekranları](docs/gorsel/kapak.png)
 
-Yurt dışından tedaviye gelen hastanın Antalya Havalimanı'nda karşılanmasını takip eden web uygulaması. Klinik, hasta ve şoför aynı yolculuğu kendi telefonundan canlı görür.
+Yurt dışından tedaviye gelen hastayı havalimanında karşılama uygulaması. Klinik, hasta ve şoför aynı yolculuğu kendi telefonundan canlı izler.
 
-[Canlı dene](https://arrivaldesk.burakkarademir.dev/sunum) · [CRM bağlantısı](CRM.md) · [Ayrıntılar ve sürüm notları](docs/NOTLAR.md)
+[Canlı dene](https://arrivaldesk.burakkarademir.dev/sunum) · [Kurulum](#kurulum) · [CRM bağlantısı](CRM.md) · [Ayrıntılar](docs/NOTLAR.md)
+
+## Bir karşılama nasıl geçiyor
+
+![Klinik onaylıyor, araç haritada ilerliyor, hasta buluşma noktasına yürüyor](docs/gorsel/canli.gif)
+
+Klinik onaylar, şoför yola çıkar, araç şehir haritasında ilerler. Hasta aracın kaç dakika uzakta olduğunu ve nereye yürüyeceğini görür. Kayıttaki sürüş hızlandırılmıştır, kişiler ve uçuş örnektir.
 
 ## Neden yaptım
 
-Uçak rötar yapar, pasaport kuyruğu uzar, bagaj gecikir. Şoför iniş saatine göre yola çıkınca ya kendisi bekler ya da yorgun hasta onu bekler. Arrival Desk şoföre ne zaman çıkacağını, hastanın terminalde nerede olduğuna ve aracın gerçek yol süresine bakarak söyler.
+Uçak rötar yapar, pasaport kuyruğu uzar, bagaj gecikir. Şoför iniş saatine göre yola çıkınca ya kendisi bekler ya da yorgun hasta onu bekler. Arrival Desk şoföre çıkış zamanını iki bilgiye bakarak söyler: hasta şu an nerede, araç kaç dakika uzakta.
 
-## Nasıl çalışır
+```mermaid
+flowchart LR
+    A["Uçuş panosu"] --> D{"Şoför ne zaman çıkmalı?"}
+    B["Hastanın bildirdiği aşama"] --> D
+    C["Aracın gerçek yol süresi"] --> D
+    D --> E["Bekle"]
+    D --> F["Hazırlan"]
+    D --> G["Şimdi çık"]
+```
 
-![Klinik onaylar, şoför yola çıkar, hasta noktaya yürür](docs/gorsel/akis.png)
+## Kim ne yapıyor
 
-1. Klinik uçuşu ve aracı kontrol edip karşılamayı onaylar. Uçuşlar havalimanının herkese açık panosundan okunur.
-2. Şoför görevi kaydırarak kabul eder ve yola çıkar. Araç Antalya haritasında ilerler, kalan dakika ve kilometre güncellenir.
-3. Hasta indiğini ve bagajını aldığını bildirir, buluşma noktasına yürüyeceği yönü görür.
-4. Buluşunca şoför hastanın ekranındaki dört haneli kodu girer. Konum paylaşımı iki tarafta da durur.
+| | Ekranında ne var |
+| --- | --- |
+| Klinik | Karşılamayı onaylar, bütün transferleri tek listede izler, gerekirse şoförü değiştirir. |
+| Hasta | İndiğini ve bagajını aldığını bildirir, aracı canlı izler. Yedi dil seçeneği vardır. |
+| Şoför | Görevi kaydırarak kabul eder, çıkış zamanını görür, hastanın ekranındaki dört haneli kodla buluşmayı doğrular. |
 
-Hasta ve şoför uygulama kurmaz, hesap açmaz. Gelen bağlantıyı açmaları yeterli. Ekranlar yedi dilde çalışır.
+Hasta ve şoför uygulama kurmaz, hesap açmaz. Kendilerine gelen bağlantıyı açarlar. Kod doğrulanınca konum paylaşımı iki tarafta da durur.
+
+Klinik kendi CRM'ini kullanıyorsa aynı işleri [API ile](CRM.md) oradan yapabilir.
 
 ## Kurulum
 
@@ -32,9 +49,10 @@ npm ci
 OPEN_ACCESS=1 npm start
 ```
 
-http://127.0.0.1:8037/sunum adresini aç. `OPEN_ACCESS=1` hesapsız yerel deneme içindir, internete açık sunucuda kullanma. Klinik hesabı açma ve HTTPS adımları [ayrıntılarda](docs/NOTLAR.md).
+Tarayıcıda http://127.0.0.1:8037/sunum adresini aç. `OPEN_ACCESS=1` yalnız kendi bilgisayarında hesapsız denemek içindir. İnternete açmadan önce [klinik hesabı ve HTTPS adımlarını](docs/NOTLAR.md) oku.
 
-Testler için:
+<details>
+<summary>Testleri çalıştır</summary>
 
 ```bash
 npx playwright-core install chromium webkit
@@ -43,18 +61,25 @@ npm test
 
 50 test var. Bir kısmı üç rolün ekranını Chromium ve WebKit'te baştan sona yürütür.
 
+</details>
+
 ## Neyle yapıldı
 
-Node.js, SQLite ve çerçevesiz JavaScript. Harita Leaflet ile çizilir. Yol süresi, 147 bin noktalı Antalya yol ağında Dijkstra ile sunucuda hesaplanır, şoförün konumu dış bir harita servisine gönderilmez.
+Node.js, SQLite ve çerçevesiz JavaScript. Harita Leaflet ile çizilir. Yol süresini sunucu, OpenStreetMap yol ağı üzerinde Dijkstra ile hesaplar. Şoförün konumu dış bir harita servisine gönderilmez ve diske yazılmaz.
+
+## Şu an nerede çalışıyor
+
+İlk kurulum Antalya'da. Yol süresi Muratpaşa, Kepez, Konyaaltı, Aksu ve Döşemealtı'nı kapsıyor.
+
+Karşılama akışı şehre bağlı değil. Yeni bir havalimanı için üç şey eklenmesi gerekiyor: şehrin yol ağı, terminal haritası ve o havalimanının uçuş panosu. Bunların Antalya dışında hazır bir sürümü henüz yok.
 
 ## Bilmen gerekenler
 
-- Pilot çalışmadır. Gerçek hasta bilgisi girme.
-- Yalnız Antalya Havalimanı dış hatlar gelişi ve merkezdeki beş ilçe desteklenir.
-- Canlı trafik yok. Yol süreleri ortalama hızlara, terminal süreleri varsayıma dayanır.
+- Pilot çalışmadır, gerçek hasta bilgisi girme.
+- Canlı trafik yok. Süreler ortalama hızlara ve terminal için varsayımlara dayanır.
 - Web sayfası olduğu için telefon kilitlenince konum gönderimi durur.
 - Buluşma kodu kimlik kanıtı değildir.
 
 ## Kaynaklar
 
-Yol ve harita verisi © [OpenStreetMap katkıcıları](https://www.openstreetmap.org/copyright), ODbL 1.0. Araç görselleri temsilidir. Bu depoya henüz bir lisans eklenmedi.
+Yol ve harita verisi © [OpenStreetMap katkıcıları](https://www.openstreetmap.org/copyright), ODbL 1.0. Araç görselleri temsilidir. Depoya henüz bir lisans eklenmedi.

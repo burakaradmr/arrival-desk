@@ -29,7 +29,7 @@ function deskProfile(next) {
 }
 function loginView() {
   panel.innerHTML = `<form id="loginForm">
-    <div class="eyebrow">Antalya Havalimanı · AYT</div>
+    <div class="eyebrow">Havalimanı karşılama</div>
     <h1>Klinik girişi</h1>
     <p>Gelen yolcuyu, şoförü ve uçuşu tek ekrandan takip etmek için kliniğinin hesabıyla giriş yap.</p>
     <label>Kullanıcı adı<input name="login" required maxlength="40" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
