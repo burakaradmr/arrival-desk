@@ -71,6 +71,7 @@ function crmView() {
  <a href="/openapi.json" download="arrival-desk.json">OpenAPI dosyasını indir ↓</a>
  <label>API adresi<input readonly value="${esc(location.origin)}/api/v1/transfers"></label>
  <div id="keyState"></div><div id="keyOnce"></div>
+ <label class="batchPin"><input type="checkbox" id="crmApprove"><span>CRM'de onaylanan transferler doğrudan başlasın<small>Kapalıysa her transfer önce bu masada onay bekler. Değişiklik yeni anahtarla geçerli olur.</small></span></label>
  <button type="button" class="primary" data-crm="issue">Anahtar oluştur</button>
  <button type="button" class="end" data-crm="revoke" hidden>Anahtarı iptal et</button>
  </div><div id="deskError" role="alert"></div></div>`;
@@ -157,8 +158,11 @@ function crmView() {
   };
   function keyState(data) {
     $("#keyState").textContent = data.expires
-      ? "Geçerlilik sonu · " + stamp(data.expires) + " TRT"
+      ? "Geçerlilik sonu · " +
+        stamp(data.expires) +
+        " TRT. Bu cihazda masa açıldıkça uzar."
       : "Aktif anahtar yok.";
+    $("#crmApprove").checked = !!data.approve;
     button("revoke").hidden = !data.expires;
     button("issue").textContent = data.expires
       ? "Anahtarı yenile"
@@ -196,6 +200,7 @@ function crmView() {
           return;
         const result = await send(
           action === "issue" ? "crmIssue" : "crmRevoke",
+          { approve: $("#crmApprove").checked },
         );
         if (!root.isConnected) return;
         keyState(result);

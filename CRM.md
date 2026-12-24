@@ -13,7 +13,9 @@ Klinik masasına transfer göndermek ve durumunu takip etmek için CSV veya REST
 
 ## API bağlantısı
 
-Ana cihazda **Masa adı → CRM bağlantısı → API bağlantısı** yolunu açın. Anahtar bir kez gösterilir. CRM sunucusunda gizli ayar olarak saklayın. Anahtar yenilendiğinde, iptal edildiğinde, ana cihaz oturumunu kapattığında veya ana cihazın yedi günlük oturumu dolduğunda önceki anahtar geçersiz olur. Yeni anahtar ana cihazın kalan oturum süresini devralır.
+Ana cihazda **Masa adı → CRM bağlantısı → API bağlantısı** yolunu açın. Anahtar bir kez gösterilir. CRM sunucusunda gizli ayar olarak saklayın. Anahtar yenilendiğinde, iptal edildiğinde veya ana cihaz oturumunu kapattığında önceki anahtar geçersiz olur. Anahtar ana cihazın oturumuna bağlıdır. Ana cihazda masa haftada en az bir kez açılırsa ikisi de uzar, yedi gün hiç açılmazsa ikisi de biter.
+
+**CRM'de onaylanan transferler doğrudan başlasın** seçeneği kapalı gelir ve anahtar oluşturulurken seçilir. Açıksa approved: true ile gelen transfer masada ayrıca onay beklemez. CRM kullanıcılarınızın onay yetkisine güveniyorsanız açın.
 
 [OpenAPI 3.0 tanımı](public/openapi.json) uygulamada da /openapi.json adresinde sunulur. CRM sunucusu Arrival Desk adresine erişebilmelidir. Mevcut Tailscale adresi yalnızca özel ağa erişimi olan sistemlerden kullanılabilir. İnternet bağlantısında HTTPS kullanın. Anahtarı web sayfasına, kaynak koduna, URL'ye veya dosyaya gömmeyin.
 
@@ -21,7 +23,8 @@ Ana cihazda **Masa adı → CRM bağlantısı → API bağlantısı** yolunu aç
 | --- | --- |
 | POST /api/v1/transfers | Tek transfer oluşturur. Yeni kayıt 201, aynı kod ve aynı veri 200 döner. |
 | GET /api/v1/transfers/{externalId} | Bu masaya ait tek kodun durumunu verir. |
-| GET /api/v1/transfers | Bu masanın API ve CSV kayıtlarını rows dizisinde döner. |
+| GET /api/v1/transfers | Bu masanın API ve CSV kayıtlarını rows dizisinde döner. Davet bağlantısı içermez. |
+| DELETE /api/v1/transfers/{externalId} | Transferi iptal eder, davetleri kapatır. Şoför yola çıktıysa 409 in_progress döner. |
 
 Örnek isteklerde ARRIVAL_URL sunucu kök adresini, ARRIVAL_KEY ise gizli anahtarı temsil eder. Koordinatlar deneme amaçlıdır.
 
@@ -42,16 +45,32 @@ curl --fail-with-body "$ARRIVAL_URL/api/v1/transfers/TEST-001" \
 | terminal, lat, lng | T1 veya T2, ondalık enlem ve boylam. AYT pilot sınırı 36.891–36.922 ve 30.790–30.819. T2 için enlem 36.907'nin altında olmalıdır. Bu yaklaşık kontrol fiziksel kapı veya durak doğrulaması yapmaz. |
 | vehicleClass, vehicle | van, sedan veya suv. Varsayılan van. Araç modeli en çok 40 karakter. |
 | flight | İsteğe bağlı uçuş numarası. Güncel panoda aynı terminalde geçerli tek bir eşleşme gerekir. |
+| flightDate | Uçuşun planlanan iniş günü, YYYY-AA-GG, Antalya saati. Aynı numara her gün uçabildiği için uçuşla birlikte gönderin. |
+| approved | true ise klinik CRM içinde onaylamıştır. Yalnız anahtara bu izin verildiyse transfer active başlar. |
 | travel, walk, buffer | Araç, yaya ve iniş payı süreleri. Dakika cinsinden tam sayı. Varsayılanlar 10, 4, 30. Aralıklar sırasıyla 1–180, 1–45, 0–180. |
 
-API en fazla 4096 karakterlik JSON gövdesi kabul eder. Desteklenmeyen alanlar reddedilir. Aynı masa ve kodla farklı veri gönderilirse 409 döner. Hatalı satırlar için 422, geçersiz anahtar için 401, bulunamayan kayıt için 404, kapasite aşımında 429 döner. Hata yanıtındaki row kayıt numarası birden başlar.
+API en fazla 4096 karakterlik JSON gövdesi kabul eder. Desteklenmeyen alanlar reddedilir. Aynı masa ve kodla farklı veri gönderilirse 409 döner. Hatalı satırlar için 422, pano okunamıyorsa 503 board, geçersiz anahtar için 401, bulunamayan kayıt için 404, kapasite aşımında 429 döner. Hata yanıtındaki row kayıt numarası birden başlar.
+
+Uçuş için iki farklı 422 yanıtı vardır. flight, uçuşun panoda henüz görünmediğini gösterir. Pano yalnız yakındaki uçuşları yayımlar, bu yüzden isteği saklayıp dakikada bir tekrarlayın. terminal, uçuşun diğer terminalde olduğunu gösterir ve doğru terminali terminal alanında verir. O terminalin buluşma noktasıyla tekrar gönderin.
 
 ## Durum eşitleme
 
-Klinik onayı ve davet paylaşımı uygulamada yapılır. CRM güncellemeleri GET ile sorgular. Otomatik dış bildirim gönderilmez. Durum yanıtında GPS, şoför adı, araç plakası ve davet bağlantıları bulunmaz.
+CRM güncellemeleri GET ile sorgular. Otomatik dış bildirim gönderilmez. Durum yanıtında GPS, şoför adı ve araç plakası bulunmaz. Tek transfer yanıtı, transfer active iken invites içinde yolcu ve şoför bağlantılarını verir. Bağlantıyı taşıyan kişi o rolü kullanabilir. Bağlantıları loglara yazmayın ve yetkisiz kullanıcılara göstermeyin.
+
+flight, departAt ve pickupAt panodaki güncel uçuşu, önerilen hareketi ve tahmini buluşmayı Unix milisaniyesiyle verir. Sorgu panoyu da yeniler, masanın açık olması gerekmez.
 
 - status sırasıyla pending ve active olur. Klinik onaydan önce iptal ederse cancelled, başladıktan sonra kapatırsa closed, şoför tamamladığında completed, süre dolduğunda expired döner.
 - driver sırasıyla assigned, accepted, driving, arrived ve met değerlerini alır. Görev reddedilince driver alanı declined olur. Transfer active kalır. Klinik yeni şoför atayınca driver yeniden assigned olur ve yeni bir kabul beklenir. externalId ile transferId korunur. Şoför değişikliği klinik ekranından yapılır. İlk isteği tekrarlamak eski şoförü geri getirmez. acceptedAt kabulün sunucu zamanıdır ve Unix milisaniyesi olarak döner. Kabul öncesinde null değerindedir.
-- v0.9 ile yeni buluşmalarda driver alanı yalnız başarılı kod teyidinden sonra met olur. Açık transferde verifiedAt, teyidin Unix milisaniyesidir. Teyit öncesinde ve önceki sürümde kodsuz gerçekleşen buluşmalarda null döner. Kod API ve CSV durumlarına eklenmez. CRM tarafında teyit saatini saklamak istiyorsanız transfer kapanmadan önce okuyun.
+- v0.9 ile yeni buluşmalarda driver alanı yalnız başarılı kod teyidinden sonra met olur. Açık transferde verifiedAt, teyidin Unix milisaniyesidir. Teyit öncesinde ve önceki sürümde kodsuz gerçekleşen buluşmalarda null döner. Kod API ve CSV durumlarına eklenmez. Teyit saati kapanıştan sonra da 24 saat okunabilir.
 - passenger aşamaları waiting, landed, passport, baggage, collected, walking ve arrived olarak bildirilir.
-- Kapanış veya süre bitiminden sonra transferin ayrıntıları silinir. CRM eşleştirmesi, istek özeti ve son durum 24 saat daha saklanır. Son durum yanıtı yalnızca externalId, transferId ve status içerir. Bu süre dolduğunda kod tekrar yeni kayıt açabilir. CRM tarafında aynı seyahat için yeni kod üretmeyin.
+- Kapanış veya süre bitiminden sonra transferin ayrıntıları silinir. CRM eşleştirmesi, istek özeti ve son durum 24 saat daha saklanır. Son durum yanıtı yalnızca externalId, transferId, status ve verifiedAt içerir. Bu süre dolduğunda kod tekrar yeni kayıt açabilir. CRM tarafında aynı seyahat için yeni kod üretmeyin.
+
+## Örnek: Cinedent
+
+Diş kliniği CRM'i Cinedent ile bağlantı bu API üzerinden denendi. Akış başka bir CRM için de aynıdır.
+
+1. Klinik, yolculuktaki havalimanı transferini canlı takibe alır. CRM anonim bir kod üretip kaydeder. Hasta adı, telefonu ve tedavi bilgisi gönderilmez.
+2. CRM sunucusu isteği gönderir. Uçuş panoda yoksa dakikada bir tekrarlar. Terminal farklıysa doğru buluşma noktasıyla yeniden gönderir.
+3. Klinik dönen bağlantıları kendi ekranından hastaya ve şoföre iletir.
+4. CRM durumu dakikada bir okur, gerçek iniş saatini ve kod teyidini hasta kaydına yazar.
+5. Araç değişirse önce DELETE ile eski transferi kapatır, sonra yeni kodla açar. Yanıt kaybolduysa aynı kodu tekrarlar, ikinci transfer oluşmaz.

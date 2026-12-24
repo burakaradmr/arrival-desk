@@ -107,6 +107,7 @@ test("Repeated API and CSV requests are idempotent. Batch validation prevents a 
     status: "completed",
     transferId: item.id,
     externalId: row.externalId,
+    verifiedAt: verified.verifiedAt,
   });
 });
 test("CSV mapping leaves unmapped columns in the browser, mobile driver swipes and clinic downloads status", async (t) => {

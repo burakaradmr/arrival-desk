@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { create } from "../server.js";
-export async function fixture(t) {
+export async function fixture(t, source = async () => ({ rows: [] })) {
   const dir = await mkdtemp(join(tmpdir(), "arrival-test-"));
   const file = join(dir, "test.sqlite");
   let time = Date.now(),
@@ -16,11 +16,7 @@ export async function fixture(t) {
     });
   }
   async function start() {
-    server = create(
-      () => time,
-      async () => ({ rows: [] }),
-      file,
-    ).listen(0, "127.0.0.1");
+    server = create(() => time, source, file).listen(0, "127.0.0.1");
     await once(server, "listening");
   }
   await start();

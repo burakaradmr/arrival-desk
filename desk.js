@@ -40,10 +40,21 @@ export class DeskStore {
       CREATE TABLE IF NOT EXISTS devices(hash TEXT PRIMARY KEY, desk TEXT NOT NULL, name TEXT NOT NULL, owner INTEGER NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS pairing(hash TEXT PRIMARY KEY, desk TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL);
     `);
+    const columns = (table) =>
+      db
+        .prepare("SELECT name FROM pragma_table_info(?)")
+        .all(table)
+        .map((c) => c.name);
+    if (!columns("crm_keys").includes("approve"))
+      db.exec(
+        "ALTER TABLE crm_keys ADD COLUMN approve INTEGER NOT NULL DEFAULT 0",
+      );
+    if (!columns("crm_links").includes("verified"))
+      db.exec("ALTER TABLE crm_links ADD COLUMN verified INTEGER");
     this.put = db.prepare("INSERT OR REPLACE INTO rooms VALUES(?,?,?)");
     this.drop = db.prepare("DELETE FROM rooms WHERE id=?");
     this.lookup = db.prepare(
-      "SELECT desk,name,owner FROM devices WHERE hash=? AND expires>?",
+      "SELECT desk,name,owner,expires FROM devices WHERE hash=? AND expires>?",
     );
     this.pending = new Map();
     this.attempts = new Map();
@@ -61,9 +72,14 @@ export class DeskStore {
       if (room.externalId) {
         this.db
           .prepare(
-            "UPDATE crm_links SET closed=?,expires=? WHERE room=? AND closed IS NULL",
+            "UPDATE crm_links SET closed=?,expires=?,verified=? WHERE room=? AND closed IS NULL",
           )
-          .run(room.outcome ?? "closed", this.now() + 86400000, id);
+          .run(
+            room.outcome ?? "closed",
+            this.now() + 86400000,
+            room.verifiedAt ?? null,
+            id,
+          );
       }
       this.drop.run(id);
       return;
@@ -107,6 +123,30 @@ export class DeskStore {
     const row = this.lookup.get(hash, this.now());
     return row ? { ...row, hash } : null;
   }
+  setCookie(req, res, val) {
+    res.setHeader(
+      "Set-Cookie",
+      `ad_device=${val}; Path=/; Max-Age=${val ? week / 1000 : 0}; HttpOnly; SameSite=Strict${connection(req).secure ? "; Secure" : ""}`,
+    );
+  }
+  // A desk used at least once a week stays signed in. Its CRM key lives as long
+  // as the owner device, so an abandoned desk cannot leave a working key behind.
+  renew(device, req, res) {
+    const expires = this.now() + week;
+    if (device.expires > expires - 86400000) return;
+    this.db
+      .prepare("UPDATE devices SET expires=? WHERE hash=?")
+      .run(expires, device.hash);
+    if (device.owner)
+      this.db
+        .prepare("UPDATE crm_keys SET expires=? WHERE desk=?")
+        .run(expires, device.desk);
+    this.setCookie(
+      req,
+      res,
+      req.headers.cookie.match(/(?:^|;\s*)ad_device=([0-9a-f]{64})/)[1],
+    );
+  }
   profile(device) {
     if (!device) return null;
     const { desk, name, owner } = device;
@@ -118,11 +158,7 @@ export class DeskStore {
   handle(b, req, res, reply) {
     const device = this.device(req),
       db = this.db;
-    const cookie = (val) =>
-      res.setHeader(
-        "Set-Cookie",
-        `ad_device=${val}; Path=/; Max-Age=${val ? week / 1000 : 0}; HttpOnly; SameSite=Strict${connection(req).secure ? "; Secure" : ""}`,
-      );
+    const cookie = (val) => this.setCookie(req, res, val);
     // Verify that this browser returns our HttpOnly cookie before consuming
     // a pairing code or replacing any existing clinic links.
     if (b.action === "deskPrepare") {

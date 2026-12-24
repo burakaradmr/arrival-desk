@@ -45,22 +45,39 @@ export function parseBoard(html) {
   }
   return rows;
 }
-let cached,
-  until = 0;
-export function board() {
-  if (Date.now() >= until) {
-    until = Date.now() + 120000;
-    cached = fetch(airportURL, { signal: AbortSignal.timeout(7000) })
-      .then(async (r) => {
-        if (!r.ok) throw Error();
-        const rows = parseBoard(await r.text());
-        if (!rows.length) throw Error();
-        return { rows, checked: Date.now() };
-      })
-      .catch(() => ({ rows: [], checked: null }));
-  }
-  return cached;
+async function loadBoard() {
+  const r = await fetch(airportURL, { signal: AbortSignal.timeout(5000) });
+  if (!r.ok) throw Error("status " + r.status);
+  const rows = parseBoard(await r.text());
+  if (!rows.length) throw Error("empty");
+  return rows;
 }
+// The airport site resets a connection now and then. Try twice, then keep the
+// last reading for ten minutes, because an empty board looks like every tracked
+// flight disappeared. checked is null only when there is nothing recent.
+export function createBoard(load = loadBoard, now = Date.now) {
+  let current,
+    last = null,
+    until = 0;
+  return () => {
+    if (now() >= until) {
+      until = now() + 120000;
+      current = load()
+        .catch(() => load())
+        .then(
+          (rows) => (last = { rows, checked: now() }),
+          () => {
+            until = now() + 15000;
+            return last && now() - last.checked < 600000
+              ? last
+              : { rows: [], checked: null };
+          },
+        );
+    }
+    return current;
+  };
+}
+export const board = createBoard();
 export function schedule(flight, buffer, travel) {
   if (!flight || /cancel|divert/i.test(flight.status)) return null;
   const pickup = flight.eta + buffer * 60000;

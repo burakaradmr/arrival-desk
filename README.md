@@ -1,6 +1,12 @@
-# Arrival Desk v1.0 adayı · Antalya Havalimanı
+# Arrival Desk v1.1 adayı · Antalya Havalimanı
 
 Klinik, yolcu ve şoför için örnek VIP karşılama uygulaması. Node 24 ile `npm ci`, ardından `npm start` çalıştırılır. Yerel adres http://127.0.0.1:8037. PORT ve HOST değiştirilebilir. Tarayıcı testleri için `npx playwright-core install chromium webkit` ardından `npm test` çalıştırılır.
+
+## v1.1 · CRM içinden canlı takip
+
+CRM artık transferi onaylı başlatabilir, davet bağlantılarını alabilir, iptal edebilir ve gerçek uçuş saatini okuyabilir. Ayrıntı ve Cinedent örneği [CRM rehberinde](CRM.md). Bu özellikler v1.0 kayıtlarıyla uyumludur, veritabanı açılışta güncellenir.
+
+Havalimanı sitesi bağlantıyı ara sıra sıfırlar. Pano okuması bir kez daha denenir, yine olmazsa son okunan pano en çok on dakika kullanılır.
 
 ## v1.0 · Saha denemesi
 
@@ -58,7 +64,7 @@ Klinik onayından sonra şoför beyaz oku sağa kaydırarak görevi kabul eder. 
 
 - Masanın adına basıp **Cihaz bağla** seç. Diğer cihazda aynı sunucuda **Klinik masası → Kodla katıl** bölümüne 12 karakterli kodu yaz. Yalnızca son kod geçerlidir. Kod tek kullanımlıktır ve beş dakika içinde sona erer.
 - Bir masaya ana cihaz dahil altı tarayıcı bağlanabilir. Hepsi masadaki transferleri yönetir. Yeni kod üretme ve diğer cihazların tümünü ayırma yetkisi ana cihazdadır. Ayrılan cihazda açık sayfa sonraki kontrolde kapanır. Ayrı paylaşılmış yolcu ve şoför bağlantıları geçerli kalır.
-- Oturum tarayıcı çerezine bağlıdır ve yedi gün sürer. Masa adı giriş bilgisi değildir. Ana cihazdan çıkarsan veya çerezi kaybedersen yönetici yetkisi geri alınamaz. Diğer cihazların erişimi ayrıca kaldırılmadıysa kendi sürelerinin sonuna kadar devam eder. Son cihazın erişimi biterse masayı geri yükleme seçeneği yoktur.
+- Oturum tarayıcı çerezine bağlıdır. Masa haftada en az bir kez açılırsa uzar, yedi gün açılmazsa sona erer. Masa adı giriş bilgisi değildir. Ana cihazdan çıkarsan veya çerezi kaybedersen yönetici yetkisi geri alınamaz. Diğer cihazların erişimi ayrıca kaldırılmadıysa kendi sürelerinin sonuna kadar devam eder. Son cihazın erişimi biterse masayı geri yükleme seçeneği yoktur.
 - Masa kayıtları Node 24 ile gelen SQLite üzerinde tutulur. Her sunucu işlemi ayrı veritabanı kullanır. Varsayılan konum `.state/<host>-<port>.sqlite`, özel yol için `DESK_DB` kullanılır. Aynı dosyayı birden fazla sunucuya bağlama. Vekil sunucu ayarı için [HTTPS](#https) bölümüne bak.
 - Açık işlerin planı, buluşma noktası, role özel davet anahtarları, form bilgileri ve durum bildirimleri diskte tutulur. Canlı GPS ölçümleri bellekte kalır. Demo konumları kurmacadır. Kapanan işler veritabanından silinir. Süresi biten kayıtlar sunucu açıkken veya bir sonraki açılışta temizlenir. Veritabanı uygulama düzeyinde şifrelenmiyor. Gerçek hasta bilgileri girmeyin.
 

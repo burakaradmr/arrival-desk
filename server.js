@@ -99,7 +99,7 @@ export function create(now = Date.now, source = board, file = ":memory:") {
     rooms = store.rooms;
   const codes = pickupCodes(now);
   const crm = new Crm(store, source, addRoom);
-  function addRoom(info, desk, externalId) {
+  function addRoom(info, desk, externalId, approved = false) {
     const keys = Object.fromEntries(
       roles.map((role) => [role, randomBytes(24).toString("hex")]),
     );
@@ -111,7 +111,7 @@ export function create(now = Date.now, source = board, file = ":memory:") {
       externalId,
       expires: Math.max(now(), info.flight?.eta || 0) + 4 * 3600000,
       people: { passenger: { stage: 0 }, driver: { stage: 0 } },
-      status: "pending",
+      status: approved ? "active" : "pending",
       info,
     };
     store.save(id, room);
@@ -243,7 +243,20 @@ export function create(now = Date.now, source = board, file = ":memory:") {
       if (route) {
         if (!target) return reply(401, { error: "unauthorized" });
         sweep();
-        if (req.method === "GET") return crm.list(target, route[1], reply);
+        if (req.method === "GET") {
+          const tracked = crm.tracked(target, route[1]);
+          if (tracked.length) {
+            const data = await source();
+            if (crm.authorize(req) !== target)
+              return reply(401, { error: "unauthorized" });
+            for (const [id, room] of tracked)
+              if (rooms.get(id) === room && room.info && syncFlight(room, data))
+                store.save(id, room);
+          }
+          return crm.list(target, route[1], reply);
+        }
+        if (req.method === "DELETE" && route[1])
+          return crm.cancel(target, route[1], reply);
         if (req.method !== "POST" || route[1])
           return reply(405, { error: "method" });
       }
@@ -276,11 +289,12 @@ export function create(now = Date.now, source = board, file = ":memory:") {
       if (b.action?.startsWith("desk")) return store.handle(b, req, res, reply);
       const device = store.device(req),
         desk = device?.desk;
+      if (device) store.renew(device, req, res);
       const authorized = () => !!desk && store.device(req)?.desk === desk;
       if (b.action?.startsWith("crm")) {
         if (!device || b.deskId !== desk) return reply(403);
         if (["crmIssue", "crmRevoke", "crmStatus"].includes(b.action))
-          return crm.key(device, b.action, reply);
+          return crm.key(device, b.action, reply, b.approve === true);
         if (b.action === "crmExport") return crm.list(desk, undefined, reply);
         if (b.action === "crmPreview" || b.action === "crmImport")
           return await crm.ingest(desk, b.rows, authorized, reply, {
@@ -577,6 +591,7 @@ export function create(now = Date.now, source = board, file = ":memory:") {
           }
           if (role === "driver" && target === 4) {
             r.outcome = "completed";
+            r.verifiedAt = a.verifiedAt;
             r.status = "done";
             r.people = {};
             r.info = null;
@@ -600,6 +615,7 @@ export function create(now = Date.now, source = board, file = ":memory:") {
         case "finish":
           if (!clinic) return reply(403);
           r.outcome = r.status === "pending" ? "cancelled" : "closed";
+          r.verifiedAt = r.people.driver?.verifiedAt;
           r.status = "done";
           r.people = {};
           r.info = null;

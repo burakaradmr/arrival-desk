@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { schedule } from "./flights.js";
+import { timing } from "./timing.js";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const day = 86400000;
@@ -17,6 +18,7 @@ const fields = [
   "travel",
   "walk",
   "buffer",
+  "flightDate",
 ];
 const stages = ["assigned", "driving", "arrived", "met"];
 const passengerStages = [
@@ -84,6 +86,9 @@ function normalize(input) {
   const vehicleClass = text("vehicleClass", 12) || "van";
   if (!["van", "sedan", "suv"].includes(vehicleClass))
     throw Error("vehicleClass");
+  const flightDate = text("flightDate", 10);
+  if (flightDate && !/^\d{4}-\d\d-\d\d$/.test(flightDate))
+    throw Error("flightDate");
   return {
     externalId,
     driver,
@@ -96,8 +101,13 @@ function normalize(input) {
     travel: num("travel", 10, 1, 180),
     walk: num("walk", 4, 1, 45),
     buffer: num("buffer", 30, 0, 180),
+    // Undefined keeps the request digest of clients that do not send a date.
+    flightDate: flightDate || undefined,
   };
 }
+// Daily flights reuse their number. The board publishes Antalya time.
+const localDate = (time) =>
+  new Date(time + 3 * 3600000).toISOString().slice(0, 10);
 export class Crm {
   constructor(store, source, addRoom) {
     this.store = store;
@@ -115,7 +125,7 @@ export class Crm {
       .prepare("SELECT desk FROM crm_keys WHERE hash=? AND expires>?")
       .get(digest(token), this.now())?.desk;
   }
-  key(device, action, reply) {
+  key(device, action, reply, approve = false) {
     if (!device.owner) return reply(403);
     const { desk } = device;
     if (action === "crmRevoke") {
@@ -128,22 +138,41 @@ export class Crm {
         .prepare("SELECT expires FROM devices WHERE hash=?")
         .get(device.hash);
       this.db
-        .prepare("INSERT OR REPLACE INTO crm_keys VALUES(?,?,?)")
-        .run(desk, digest(key), expires);
-      return reply(200, { key, expires });
+        .prepare(
+          "INSERT OR REPLACE INTO crm_keys(desk,hash,expires,approve) VALUES(?,?,?,?)",
+        )
+        .run(desk, digest(key), expires, approve ? 1 : 0);
+      return reply(200, { key, expires, approve: !!approve });
     }
     const row = this.db
-      .prepare("SELECT expires FROM crm_keys WHERE desk=? AND expires>?")
+      .prepare(
+        "SELECT expires,approve FROM crm_keys WHERE desk=? AND expires>?",
+      )
       .get(desk, this.now());
-    return reply(200, { enabled: !!row, expires: row?.expires });
+    return reply(200, {
+      enabled: !!row,
+      expires: row?.expires,
+      approve: !!row?.approve,
+    });
   }
-  result(link) {
+  // Invitations grant the passenger or driver role. Only a request for one
+  // transfer returns them, so lists and CSV exports never contain any.
+  result(link, invites = false) {
     const room = this.store.rooms.get(link.room);
     const data = { externalId: link.external, transferId: link.room };
-    if (link.closed) return { ...data, status: link.closed };
+    if (link.closed)
+      return {
+        ...data,
+        status: link.closed,
+        verifiedAt: link.verified ?? null,
+      };
     if (!room?.info || room.expires <= this.now())
       return { ...data, status: "expired" };
     const { driver, passenger } = room.people;
+    const { flight, stale, checked } = room.info;
+    const plan = timing(room.info, room.people, this.now());
+    const invite = (role) =>
+      room.keys[role] && "/#" + [link.room, room.keys[role], role].join(".");
     return {
       ...data,
       status: room.status,
@@ -155,17 +184,66 @@ export class Crm {
       passenger: passengerStages[passenger.stage],
       acceptedAt: driver.acceptedAt ?? null,
       verifiedAt: driver.verifiedAt ?? null,
+      flight: flight && {
+        number: flight.number,
+        terminal: flight.terminal,
+        scheduled: flight.scheduled,
+        eta: flight.eta,
+        status: flight.status,
+        belt: flight.belt,
+        checked,
+        stale: !!stale,
+      },
+      departAt: plan?.depart ?? null,
+      pickupAt: plan?.pickup ?? null,
+      invites:
+        invites && room.status === "active"
+          ? { passenger: invite("passenger"), driver: invite("driver") }
+          : undefined,
     };
+  }
+  link(desk, external) {
+    return this.db
+      .prepare(
+        "SELECT * FROM crm_links WHERE desk=? AND external=? AND expires>?",
+      )
+      .get(desk, external, this.now());
+  }
+  // Rooms whose flight should be refreshed before answering a status request.
+  tracked(desk, external) {
+    return [...this.store.rooms].filter(
+      ([, r]) =>
+        r.desk === desk &&
+        r.externalId &&
+        r.info?.flight?.id &&
+        (external === undefined || r.externalId === external),
+    );
+  }
+  // Once the driver is on the way the clinic has to call, not the CRM.
+  cancel(desk, external, reply) {
+    const link = this.link(desk, external);
+    if (!link) return reply(404, { error: "not_found" });
+    const room = this.store.rooms.get(link.room);
+    if (!link.closed && room?.info) {
+      if (room.people.driver.stage) return reply(409, { error: "in_progress" });
+      const next = {
+        ...room,
+        outcome: "cancelled",
+        status: "done",
+        people: {},
+        info: null,
+        expires: this.now() + 300000,
+      };
+      this.store.save(link.room, next);
+      Object.assign(room, next);
+    }
+    return reply(200, this.result(this.link(desk, external)));
   }
   list(desk, external, reply) {
     if (external !== undefined) {
-      const row = this.db
-        .prepare(
-          "SELECT * FROM crm_links WHERE desk=? AND external=? AND expires>?",
-        )
-        .get(desk, external, this.now());
+      const row = this.link(desk, external);
       return row
-        ? reply(200, this.result(row))
+        ? reply(200, this.result(row, true))
         : reply(404, { error: "not_found" });
     }
     const rows = this.db
@@ -184,6 +262,18 @@ export class Crm {
   ) {
     if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 50)
       return reply(400, { error: "rows" });
+    // The clinic approves inside its CRM only if the desk allowed that key to.
+    let approved = false;
+    if (single && inputs[0] && Object.hasOwn(inputs[0], "approved")) {
+      const { approved: wanted, ...rest } = inputs[0];
+      if (typeof wanted !== "boolean")
+        return reply(422, { error: "approved", row: 1 });
+      inputs = [rest];
+      approved =
+        wanted &&
+        !!this.db.prepare("SELECT approve FROM crm_keys WHERE desk=?").get(desk)
+          ?.approve;
+    }
     const rows = [],
       ids = new Set();
     for (const input of inputs) {
@@ -204,9 +294,19 @@ export class Crm {
       ? await this.source()
       : null;
     if (!authorized()) return reply(403);
+    // Not the same as a flight missing from the board. The CRM should retry.
+    if (flights?.checked === null) return reply(503, { error: "board" });
     let count = 0;
     for (const [index, r] of rows.entries()) {
-      const { externalId, flight, terminal, buffer, travel, ...rest } = r.data;
+      const {
+        externalId,
+        flight,
+        flightDate,
+        terminal,
+        buffer,
+        travel,
+        ...rest
+      } = r.data;
       r.link = existing(r);
       if (r.link) {
         if (r.hash !== r.link.hash)
@@ -217,13 +317,17 @@ export class Crm {
       if (flight) {
         const matches =
           flights?.rows.filter(
-            (f) => f.number.toUpperCase().replace(/\s/g, "") === flight,
+            (f) =>
+              f.number.toUpperCase().replace(/\s/g, "") === flight &&
+              (!flightDate || localDate(f.scheduled) === flightDate),
           ) ?? [];
-        if (
-          matches.length !== 1 ||
-          matches[0].terminal !== terminal ||
-          !schedule(matches[0], buffer, travel)
-        )
+        if (matches.length === 1 && matches[0].terminal !== terminal)
+          return reply(422, {
+            error: "terminal",
+            terminal: matches[0].terminal,
+            row: index + 1,
+          });
+        if (matches.length !== 1 || !schedule(matches[0], buffer, travel))
           return reply(422, { error: "flight", row: index + 1 });
         match = matches[0];
       }
@@ -249,11 +353,13 @@ export class Crm {
     try {
       for (const r of rows) {
         if (r.link) continue;
-        const { id } = this.addRoom(r.info, desk, r.data.externalId);
+        const { id } = this.addRoom(r.info, desk, r.data.externalId, approved);
         added.push(id);
         const expires = this.store.rooms.get(id).expires + day;
         this.db
-          .prepare("INSERT OR REPLACE INTO crm_links VALUES(?,?,?,?,NULL,?)")
+          .prepare(
+            "INSERT OR REPLACE INTO crm_links(desk,external,room,hash,closed,expires) VALUES(?,?,?,?,NULL,?)",
+          )
           .run(desk, r.data.externalId, id, r.hash, expires);
         r.link = { room: id, external: r.data.externalId };
       }
@@ -264,7 +370,7 @@ export class Crm {
       return reply(500, { error: "write_failed" });
     }
     return single
-      ? reply(count ? 201 : 200, this.result(rows[0].link))
+      ? reply(count ? 201 : 200, this.result(rows[0].link, true))
       : reply(200, stats);
   }
 }
