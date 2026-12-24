@@ -885,8 +885,14 @@ function gps() {
     notice.textContent = "";
     send();
   };
-  const error = () => {
+  const error = (e) => {
     if (token !== gpsToken) return;
+    // Phones lose GPS inside a terminal. Keep watching unless access is denied.
+    // The server hides a position that has not been refreshed for a minute.
+    if (e.code !== e.PERMISSION_DENIED) {
+      notice.textContent = t("Konum aranıyor…", "Finding your location…");
+      return;
+    }
     stop();
     update("stop");
     render();

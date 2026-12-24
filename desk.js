@@ -7,6 +7,24 @@ const week = 7 * 86400000;
 const token = () => randomBytes(32).toString("hex");
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
+// With TRUST_PROXY=1 a proxy on this machine terminates HTTPS and must replace
+// these headers. Requests from any other address cannot use them.
+function connection(req) {
+  const address = req.socket.remoteAddress;
+  const proxied =
+    process.env.TRUST_PROXY === "1" &&
+    ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address);
+  const header = (name) =>
+    proxied ? req.headers[name]?.split(",").pop().trim() : undefined;
+  return {
+    ip: header("x-forwarded-for") || address,
+    secure:
+      !!req.socket.encrypted ||
+      process.env.SECURE_COOKIE === "1" ||
+      header("x-forwarded-proto") === "https",
+  };
+}
+
 // Single server process per database. Room documents never include live fixes.
 export class DeskStore {
   constructor(file, now) {
@@ -103,7 +121,7 @@ export class DeskStore {
     const cookie = (val) =>
       res.setHeader(
         "Set-Cookie",
-        `ad_device=${val}; Path=/; Max-Age=${val ? week / 1000 : 0}; HttpOnly; SameSite=Strict${req.socket.encrypted || process.env.SECURE_COOKIE === "1" ? "; Secure" : ""}`,
+        `ad_device=${val}; Path=/; Max-Age=${val ? week / 1000 : 0}; HttpOnly; SameSite=Strict${connection(req).secure ? "; Secure" : ""}`,
       );
     // Verify that this browser returns our HttpOnly cookie before consuming
     // a pairing code or replacing any existing clinic links.
@@ -159,7 +177,7 @@ export class DeskStore {
       }
     }
     if (b.action === "deskJoin") {
-      const ip = req.socket.remoteAddress,
+      const { ip } = connection(req),
         now = this.now();
       let a = this.attempts.get(ip);
       if (!a || a.until <= now)

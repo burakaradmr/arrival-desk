@@ -1,6 +1,32 @@
-# Arrival Desk v0.9 · Antalya Havalimanı
+# Arrival Desk v1.0 adayı · Antalya Havalimanı
 
-Klinik, yolcu ve şoför için örnek VIP karşılama uygulaması. Node 24 ile `npm ci`, ardından `npm start` çalıştırılır. Yerel adres http://127.0.0.1:8037. PORT ve HOST değiştirilebilir. Chromium testi için `npx playwright-core install chromium` ardından `npm test` çalıştırılır.
+Klinik, yolcu ve şoför için örnek VIP karşılama uygulaması. Node 24 ile `npm ci`, ardından `npm start` çalıştırılır. Yerel adres http://127.0.0.1:8037. PORT ve HOST değiştirilebilir. Tarayıcı testleri için `npx playwright-core install chromium webkit` ardından `npm test` çalıştırılır.
+
+## v1.0 · Saha denemesi
+
+Sürüm, gerçek telefon denemesi tamamlanana kadar aday olarak kalır. Tarayıcı testleri telefonun GPS'ini, izin pencerelerini ve ekran kilidini denemez.
+
+İki telefon ve klinik için bir bilgisayar gerekir. Hepsi uygulamanın HTTPS adresine erişebilmelidir. Tercihen telefonlardan biri iPhone, diğeri Android olsun.
+
+1. Bilgisayarda klinik masası aç, haritadan bir nokta seç, şoför ve plaka yaz, **T2 demosu** kullanmadan karşılama oluşturup onayla. Demo gerçek GPS kabul etmez.
+2. Yolcu bağlantısını birinci, şoför bağlantısını ikinci telefonda aç. İkisinde de konumu paylaş ve izin ver. İki konum üç ekranda da görünmeli.
+3. Şoför telefonunun ekranını iki dakika kilitle. Konum bir dakika sonra kaybolmalı, ekran açılınca kendiliğinden geri gelmeli.
+4. Bina içine gir veya konum servisini kısa süre kapat. Paylaşım kapanmamalı, **Konum aranıyor** yazmalı.
+5. Şoför parmakla kaydırarak görevi kabul etsin, yola çıksın ve noktaya vardığını bildirsin. Sayfa kaydırma ile düğme kaydırma karışmamalı.
+6. Şoför kodu girsin. Klavye açıkken doğrulama düğmesi görünmeli. Teyitten sonra telefonlardaki konum simgesi sönmeli.
+
+`node tests/iphone.js https://adres` aynı akışı çalışan sunucuda iPhone boyutunda iki WebKit oturumuyla dener ve kendi transferini kapatır. Kaydırmayı fareyle yapar, bu nedenle parmak denemesinin yerini tutmaz. WebKit için `npx playwright-core install webkit` gerekir.
+
+### HTTPS
+
+Telefonlar konumu yalnızca HTTPS üzerinden verir. Uygulama 127.0.0.1 üzerinde kalır, HTTPS'i aynı makinedeki vekil sunucu sağlar. Tailscale ile yalnız özel ağa açmak için:
+
+```bash
+TRUST_PROXY=1 npm start
+tailscale serve --bg --https=10443 http://127.0.0.1:8037
+```
+
+`TRUST_PROXY=1`, istemci adresini ve HTTPS bilgisini yalnız aynı makineden gelen vekil başlıklarından okur. Vekil sunucu X-Forwarded-For ve X-Forwarded-Proto başlıklarını kendisi yazmalıdır. Eski HTTP adresi için `PUBLIC_URL=https://adres HOST=eski-ip node redirect.js` ziyaretçileri davet bağlantılarıyla birlikte yeni adrese gönderir.
 
 ## v0.9 · Buluşma kodu
 
@@ -33,7 +59,7 @@ Klinik onayından sonra şoför beyaz oku sağa kaydırarak görevi kabul eder. 
 - Masanın adına basıp **Cihaz bağla** seç. Diğer cihazda aynı sunucuda **Klinik masası → Kodla katıl** bölümüne 12 karakterli kodu yaz. Yalnızca son kod geçerlidir. Kod tek kullanımlıktır ve beş dakika içinde sona erer.
 - Bir masaya ana cihaz dahil altı tarayıcı bağlanabilir. Hepsi masadaki transferleri yönetir. Yeni kod üretme ve diğer cihazların tümünü ayırma yetkisi ana cihazdadır. Ayrılan cihazda açık sayfa sonraki kontrolde kapanır. Ayrı paylaşılmış yolcu ve şoför bağlantıları geçerli kalır.
 - Oturum tarayıcı çerezine bağlıdır ve yedi gün sürer. Masa adı giriş bilgisi değildir. Ana cihazdan çıkarsan veya çerezi kaybedersen yönetici yetkisi geri alınamaz. Diğer cihazların erişimi ayrıca kaldırılmadıysa kendi sürelerinin sonuna kadar devam eder. Son cihazın erişimi biterse masayı geri yükleme seçeneği yoktur.
-- Masa kayıtları Node 24 ile gelen SQLite üzerinde tutulur. Her sunucu işlemi ayrı veritabanı kullanır. Varsayılan konum `.state/<host>-<port>.sqlite`, özel yol için `DESK_DB` kullanılır. Aynı dosyayı birden fazla sunucuya bağlama. HTTPS sonlandıran vekil sunucu arkasında `SECURE_COOKIE=1` ayarla.
+- Masa kayıtları Node 24 ile gelen SQLite üzerinde tutulur. Her sunucu işlemi ayrı veritabanı kullanır. Varsayılan konum `.state/<host>-<port>.sqlite`, özel yol için `DESK_DB` kullanılır. Aynı dosyayı birden fazla sunucuya bağlama. Vekil sunucu ayarı için [HTTPS](#https) bölümüne bak.
 - Açık işlerin planı, buluşma noktası, role özel davet anahtarları, form bilgileri ve durum bildirimleri diskte tutulur. Canlı GPS ölçümleri bellekte kalır. Demo konumları kurmacadır. Kapanan işler veritabanından silinir. Süresi biten kayıtlar sunucu açıkken veya bir sonraki açılışta temizlenir. Veritabanı uygulama düzeyinde şifrelenmiyor. Gerçek hasta bilgileri girmeyin.
 
 ## v0.5 · Klinik transfer takibi

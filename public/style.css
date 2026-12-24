@@ -1056,6 +1056,8 @@ em {
   min-width: 0;
 }
 .dispatch legend {
+  /* WebKit places the legend inside the grid. */
+  grid-column: 1 / -1;
   margin-bottom: 8px;
 }
 .dispatch button {

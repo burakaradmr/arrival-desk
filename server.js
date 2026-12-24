@@ -219,7 +219,8 @@ export function create(now = Date.now, source = board, file = ":memory:") {
       if (req.method === "GET" && Object.hasOwn(files, req.url)) {
         const f = files[req.url],
           data = await readFile(new URL(f, import.meta.url));
-        if (f.endsWith(".woff2"))
+        // Safari refetches uncached icons after every render, so they flicker.
+        if (/\.(woff2|svg)$/.test(f))
           res.setHeader("Cache-Control", "public, max-age=86400");
         res.writeHead(200, {
           "Content-Type": {
